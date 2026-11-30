@@ -81,7 +81,7 @@ type and the key parts of the message.
 ## Commands
 
 ```bash
-uv sync        # dev env (builds ggrust from ../ggrust until ggrust 1.2 is released)
+uv sync        # dev env (ggrust from PyPI)
 make format    # ruff format + ruff check --fix
 make check     # ruff, ty, pytest (run before every commit)
 uv run ggtui --demo

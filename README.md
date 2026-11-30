@@ -39,11 +39,8 @@ hundreds of MB); everything else works as usual.
 
 ## Develop
 
-ggtui needs `ggrust.to_png_with_tooltips`, which ships in ggrust 1.2. **Until 1.2 is
-on PyPI, `pyproject.toml` points uv at a local ggrust checkout** next to this repo
-(`[tool.uv.sources] ggrust = { path = "../ggrust", editable = true }`), so `uv sync`
-builds ggrust from source (Rust toolchain needed). Remove that override once 1.2 is
-released.
+ggtui needs ggrust 1.2 or later (`ggrust.to_png_with_tooltips`), installed from PyPI
+by `uv sync`.
 
 ```bash
 uv sync

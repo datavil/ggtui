@@ -44,10 +44,6 @@ dev = [
     "ty>=0.0.43",
 ]
 
-[tool.uv.sources]
-# Until ggrust 1.2 is on PyPI, develop against the local ggrust checkout (its main
-# has to_png_with_tooltips). Remove this once 1.2 is released.
-ggrust = { path = "../ggrust", editable = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/ggtui"]

@@ -17,33 +17,19 @@ wheels = [
 
 [[package]]
 name = "ggrust"
-source = { editable = "../ggrust" }
+version = "1.2.0"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "polars" },
 ]
-
-[package.metadata]
-requires-dist = [{ name = "polars", specifier = ">=1.30" }]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "ipykernel", specifier = ">=7.4.0" },
-    { name = "lets-plot", specifier = ">=4.11,<5" },
-    { name = "maturin", specifier = ">=1.9,<2" },
-    { name = "numpy", specifier = ">=2.4.6" },
-    { name = "packaging", specifier = ">=24" },
-    { name = "pandas", specifier = ">=3.1.0" },
-    { name = "pillow", specifier = ">=11" },
-    { name = "playwright", specifier = ">=1.64.1" },
-    { name = "polars", specifier = ">=1.30" },
-    { name = "pyarrow", specifier = ">=26.0.0" },
-    { name = "pytest", specifier = ">=8" },
-    { name = "ruff", specifier = ">=0.15" },
-    { name = "ty", specifier = ">=0.0.43" },
-]
-docs = [
-    { name = "mkdocstrings-python", specifier = ">=2" },
-    { name = "zensical", specifier = ">=0.0.74" },
+sdist = { url = "https://files.pythonhosted.org/packages/08/79/08cc6a2151f03bb2a871f2ecc89e712b2e8afef905f54a8eebb97443fc98/ggrust-1.2.0.tar.gz", hash = "sha256:33d8bcd77c22a11b7f2c4c3244e87391781eca190a8633743cb6abd9e325faf7", size = 3099423, upload-time = "2026-11-30T10:17:34.035Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ac/f7/f31e4f805166004b3cb23e0c4733233adde373af73f4771bd8e1a8c3f8ca/ggrust-1.2.0-cp311-abi3-macosx_10_12_x86_64.whl", hash = "sha256:be0d7d2f2a4b43737bdb8ff826345be3e9ddc11e9a0e249fa7eaf3c9a1870fe7", size = 9808796, upload-time = "2026-11-30T10:17:19.441Z" },
+    { url = "https://files.pythonhosted.org/packages/43/3c/5221480811ab5f48251e0e3846aa31252e01ecf0b03abc02db1eabdc5632/ggrust-1.2.0-cp311-abi3-macosx_11_0_arm64.whl", hash = "sha256:924fb2c75495b2afcbd089647442519e3ff97eca3f710878abe3b46b14f41ee9", size = 9292432, upload-time = "2026-11-30T10:17:21.798Z" },
+    { url = "https://files.pythonhosted.org/packages/29/2f/174b10142e411818c7df68a172201e9f51b9af4ca0dfd47e89be2969d7f2/ggrust-1.2.0-cp311-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:95cf91e2c28ed737cc36cbb1d3afcb4ba89061d052a888d67bf80b4ea7690b1e", size = 9671879, upload-time = "2026-11-30T10:17:24.001Z" },
+    { url = "https://files.pythonhosted.org/packages/64/a6/b17944c0339d334d377b88f94eefd1fd39d652f7b8035ccfea36db311ba8/ggrust-1.2.0-cp311-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:a78f39560ab647a242995ece045abbaf478ab02fa0179928e7ecc7d52dcb6d3a", size = 10128811, upload-time = "2026-11-30T10:17:26.447Z" },
+    { url = "https://files.pythonhosted.org/packages/68/0f/5dd5819420f62b14093e57229967ec13e01223127b1dcb5ff0adbf00ed5c/ggrust-1.2.0-cp311-abi3-win_amd64.whl", hash = "sha256:eaaf1a36d493c5929104b534dc35ac27b7c5c449b73730fbe48455464f575350", size = 10180047, upload-time = "2026-11-30T10:17:28.662Z" },
+    { url = "https://files.pythonhosted.org/packages/27/31/860e1ade7d869ba1349c6c57889be6da2d4dcc4ac53dc360d0d4523ef83c/ggrust-1.2.0-cp311-abi3-win_arm64.whl", hash = "sha256:a3c30080451679ca29c257da92a4e8663d7f2139de2df7f47b5b50b643694737", size = 9355937, upload-time = "2026-11-30T10:17:30.763Z" },
 ]
 
 [[package]]
@@ -68,7 +54,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "ggrust", editable = "../ggrust" },
+    { name = "ggrust", specifier = ">=1.2,<1.3" },
     { name = "textual", specifier = ">=8.2" },
     { name = "tree-sitter", specifier = ">=0.25" },
     { name = "tree-sitter-python", specifier = ">=0.23" },

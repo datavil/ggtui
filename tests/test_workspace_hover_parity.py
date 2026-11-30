@@ -39,7 +39,7 @@ from ggtui import hover
 from ggtui.hover import HoverIndex
 
 RUNTIME = Path(__file__).resolve().parent / "pinned" / "ggrust.js"
-PINNED_GGRUST = "1.1.0"  # the ggrust version ``RUNTIME`` was copied from
+PINNED_GGRUST = "1.2.0"  # the ggrust version ``RUNTIME`` was copied from
 
 
 def _release(version: str) -> tuple[int, ...]:
