@@ -9,6 +9,8 @@ drawn in the Plots tab at its size, with hover tooltips as in ggrust's HTML outp
 ggplot(mpg, aes("displ", "hwy", color="class")) + geom_point()
 ```
 
+![ggtui in Ghostty: a polars summary in the console, a scatter plot with linear fits in the Plots tab](https://raw.githubusercontent.com/datavil/ggtui/main/docs/images/workspace-scatter.png)
+
 ## Install
 
 ```bash
@@ -33,6 +35,8 @@ commands: `show(x)`, `help(x)`, `last()`, `save(...)`, `style(...)`, `clear()`,
 `edit(path)`, `browse()`. Keys: F1 help, F2/F3 plots, F4 zoom, F5 restart the kernel,
 F6 plot look, F7 compare, F8 script/console, Ctrl-Q quit. The full guide is in
 [docs/guide.md](docs/guide.md).
+
+![ggtui after `ggtui run penguins_tour.py`: the script's two plots, the last one shown](https://raw.githubusercontent.com/datavil/ggtui/main/docs/images/workspace-violin.png)
 
 Plots drawn from more than 200,000 data rows show no hover (their tooltips would take
 hundreds of MB); everything else works as usual.
