@@ -1,6 +1,6 @@
 # Splitting the terminal workspace into its own repo
 
-Status: in progress, 2026-11-30. Stages 1 to 3 done; stage 3 is local only. Follows [workspace-app.md](workspace-app.md)
+Status: done, 2026-11-30. All four stages done; the workspace now lives in ggtui (github.com/datavil/ggtui). Follows [workspace-app.md](workspace-app.md)
 (W0 to W3, workspace 0.4.0 on `prototype/terminal-graphics`).
 
 ## Goal
@@ -76,7 +76,7 @@ see `importlib` or attribute access, and nothing in the workspace uses either).
 `PlotSpec.duplicate`, `SupPlotsSpec.duplicate`/`figures`/`with_figure`, `flavor_*`,
 `+`), so no private helper is needed. `make check`: 4822 passed.
 
-### Stage 2: one public function in ggrust (on main)
+### Stage 2: one public function in ggrust (on main) [x]
 
 - Add a ggrust-only public function returning the PNG and the hover targets from one
   build. Proposed: `ggrust.export.to_png_with_tooltips(plot, *, scale=..., dpi=...)`
@@ -91,7 +91,7 @@ see `importlib` or attribute access, and nothing in the workspace uses either).
 
 Done when: released on PyPI with the new function, `cargo test` and pytest green.
 
-### Stage 3: new repo
+### Stage 3: new repo [x]
 
 - `datavil/ggtui`: pure Python package (`ggtui`), uv + ruff + ty + pytest, same naming
   and docstring rules as ggrust, its own short AGENTS.md (it does not inherit
@@ -135,16 +135,24 @@ neither package (decision 3). The worker renders through
 hover parity test runs a pinned copy of `js/ggrust.js` (ggrust 1.1.0, 43e34ab) and
 skips on a newer ggrust. Dense plots: above 200,000 data rows (all frames of the
 plot, each counted once) the pane renders with `to_png` and shows no hover. The
-renderer hook for other libraries is not part of this stage. Still to do: ggrust
-1.2 release, the GitHub repo, the first PyPI upload and the hand check in Ghostty.
+renderer hook for other libraries is not part of this stage. Since then: ggrust 1.2.0
+is on PyPI with `to_png_with_tooltips`, the repo is public at github.com/datavil/ggtui,
+and ggtui 0.5.0 is on PyPI (trusted publishing from a `v*` tag). Not done: the hand
+check in Ghostty.
 
-### Stage 4: close out the ggrust side
+### Stage 4: close out the ggrust side [x]
 
 - Drop `prototype/terminal-graphics` once ggtui has its history (tag it first, e.g.
   `archive/terminal-graphics`, so nothing is lost).
 - ggrust docs: `docs/guide/terminal.md` becomes a short pointer to ggtui.
 - Archive `notes/plans/workspace-app.md` and this file in `notes/archive/`.
 - Decide whether ggrust keeps any terminal helper (see decisions).
+
+**Result (2026-11-30):** `prototype/terminal-graphics` was tagged
+`archive/terminal-graphics` (b7fc599), the tag pushed, and the branch removed locally
+and on GitHub. `docs/guide/terminal.md` never reached main, so there was no guide to
+turn into a pointer. Both plans are archived here; ggtui keeps its own copies under
+`notes/plans/`. ggrust keeps no terminal helper (decisions 2 and 3).
 
 ## Decisions for the user
 
