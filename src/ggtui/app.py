@@ -42,6 +42,7 @@ from textual import on
 from textual.app import App, ComposeResult, SystemCommand
 from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, Vertical
+from textual.css.query import NoMatches
 from textual.screen import Screen
 from textual.theme import BUILTIN_THEMES, Theme
 from textual.widgets import (
@@ -1530,7 +1531,11 @@ class Workspace(App[None]):
         if self.pinned is not None:
             parts.append(f"comparing with plot {self.pinned.number} (F7)")
         status = Text.assemble(state, "  ", Text(" · ".join(parts)))
-        self.query_one("#status", Static).update(status)
+        try:
+            status_line = self.query_one("#status", Static)
+        except NoMatches:  # the timer fired while the app was closing
+            return
+        status_line.update(status)
         self.plot_view.actions(
             zoomed=self.zoomed, comparing=self.pinned is not None, style=self.style
         )
