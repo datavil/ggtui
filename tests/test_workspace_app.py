@@ -413,7 +413,8 @@ def test_show_puts_a_frame_in_the_data_tab() -> None:
         table = view.query_one("#table", DataTable)
         assert table.row_count == 3
         labels = [column.label.plain for column in table.columns.values()]
-        assert labels == ["name\nstr", "value\nf64"]  # no null counts
+        # name, a rule as wide as the column, then the type (no null counts)
+        assert labels == ["name\n────\nstr", "value\n─────\nf64"]
         assert table.get_row_at(1) == ["null", "2.0"]
         # The headers (name, then type) are not underlined: an underline would run
         # under both lines and the cell's padding.
@@ -423,7 +424,7 @@ def test_show_puts_a_frame_in_the_data_tab() -> None:
         await pilot.pause()
         rule = table.render_line(table.header_height - 1).text
         assert set(rule) == {"─"} and len(rule) == min(table.virtual_size.width, table.size.width)
-        assert "name" in table.render_line(0).text and "─" not in table.render_line(1).text
+        assert "name" in table.render_line(0).text and "str" in table.render_line(2).text
         title = str(view.query_one("#data-title", Static).render())
         assert "frame" in title and "3 rows x 2 columns" in title
         done = await _run_block(app, pilot, "show(pl.LazyFrame({'x': range(20_000)}), name='big')")
@@ -888,6 +889,9 @@ def test_quick_plot_code_checks_column_types() -> None:
     assert quick_plot_code("mpg", frame, "scatter", "year", "hwy") == (
         'ggplot(mpg, aes("year", "hwy")) + geom_point()'
     )
+    assert quick_plot_code("mpg", frame, "scatter", "year", "hwy", "class") == (
+        'ggplot(mpg, aes("year", "hwy", color="class")) + geom_point()'
+    )
     assert quick_plot_code("mpg", frame, "density", "it's") == (
         'ggplot(mpg, aes("it\'s")) + geom_density()'
     )
@@ -934,6 +938,78 @@ def test_quick_plots_from_the_data_tab_run_their_code() -> None:
         assert len(app.plots) == 2
         log = " ".join(strip.text.strip() for strip in app.log_view.lines)
         assert "QuickPlotError" in log and "'class' is str" in log and "bar chart" in log
+
+    _run(scenario)
+
+
+def test_space_marks_columns_for_quick_plots() -> None:
+    async def scenario(app: Workspace, pilot: Pilot[None]) -> None:
+        await _run_block(app, pilot, "show(mpg)")
+        view = app.query_one("#data", DataView)
+        table = view.query_one("#table", DataTable)
+        table.focus()
+        columns = view.frame.columns if view.frame is not None else []
+        for name in ("displ", "hwy", "class"):
+            table.move_cursor(column=columns.index(name))
+            await pilot.press("space")
+        assert view.marked == ["displ", "hwy", "class"]
+        assert table.cursor_column == columns.index("class")  # the cursor stays put
+        labels = [column.label.plain.split("\n")[0] for column in table.columns.values()]
+        assert "● x displ" in labels and "● y hwy" in labels and "● color class" in labels
+        keys = str(view.query_one("#data-keys", Static).render())
+        assert "x = displ" in keys and "color = class" in keys
+        await pilot.press("space")  # unmarks the column under the cursor
+        assert view.marked == ["displ", "hwy"]
+        await pilot.press("space")
+        before = len(app.plots)
+        await pilot.press("s")
+        await _until(lambda: len(app.plots) == before + 1)
+        assert app.editor.run_history.entries[-1] == (
+            'ggplot(mpg, aes("displ", "hwy", color="class")) + geom_point()'
+        )
+        assert view.marked == []  # a plot clears the marks
+        # h on two marked columns: one histogram each
+        app.show_tab("data-tab")
+        table.focus()
+        for name in ("cty", "hwy"):
+            table.move_cursor(column=columns.index(name))
+            await pilot.press("space")
+        await pilot.press("h")
+        await _until(lambda: len(app.plots) == before + 3)
+        assert app.editor.run_history.entries[-2:] == [
+            'ggplot(mpg, aes("cty")) + geom_histogram()',
+            'ggplot(mpg, aes("hwy")) + geom_histogram()',
+        ]
+        # Esc clears marks
+        app.show_tab("data-tab")
+        table.focus()
+        await pilot.press("space", "escape")
+        assert view.marked == [] and "● " not in table.render_line(0).text
+
+    _run(scenario)
+
+
+def test_option_arrows_cycle_the_tabs_from_anywhere() -> None:
+    async def scenario(app: Workspace, pilot: Pilot[None]) -> None:
+        assert _active_tab(app) == "plots-tab" and app.focused is app.editor
+        await pilot.press("alt+right")
+        assert _active_tab(app) == "data-tab"
+        await pilot.press("alt+right", "alt+right")
+        assert _active_tab(app) == "variables-tab"
+        await pilot.press("alt+right")
+        assert _active_tab(app) == "plots-tab"  # wraps around
+        await pilot.press("alt+left")
+        assert _active_tab(app) == "variables-tab"
+
+    _run(scenario)
+
+
+def test_cursors_are_bold_with_no_colored_band() -> None:
+    async def scenario(app: Workspace, pilot: Pilot[None]) -> None:
+        await _run_block(app, pilot, "show(mpg)")
+        table = app.query_one("#data", DataView).query_one("#table", DataTable)
+        style = table.get_component_rich_style("datatable--cursor")
+        assert style.bold and (style.bgcolor is None or style.bgcolor.is_default)
 
     _run(scenario)
 

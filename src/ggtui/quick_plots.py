@@ -54,6 +54,7 @@ def quick_plot_code(
     plot: QuickPlot,
     x: str,
     y: str | None = None,
+    color: str | None = None,
 ) -> str:
     """Return the ggrust code for a quick plot of ``frame``'s columns.
 
@@ -70,6 +71,8 @@ def quick_plot_code(
         The column for x.
     y : str or None, default=None
         The column for y (a scatter only).
+    color : str or None, default=None
+        The column for color (a scatter only).
 
     Returns
     -------
@@ -93,7 +96,7 @@ def quick_plot_code(
             f"the frame is named {variable!r}, which hides ggrust's {variable}() in the "
             f"console; bind it to another name first, for example data = {variable}"
         )
-    for column in (x, y):
+    for column in (x, y, color):
         if column is not None and column not in frame.columns:
             raise QuickPlotError(f"column {column!r} is not in {variable}")
     kind = column_kind(frame.schema[x])
@@ -113,13 +116,15 @@ def quick_plot_code(
     if plot == "scatter":
         if y is None:
             raise QuickPlotError("a scatter needs two columns: press s on x, then on y")
-        for column in (x, y):
-            if column_kind(frame.schema[column]) == "other":
+        for column in (x, y, color):
+            if column is not None and column_kind(frame.schema[column]) == "other":
                 raise QuickPlotError(
                     f"{column!r} is {_dtype_name(frame.schema[column])}, "
                     "which a scatter cannot place"
                 )
     mapping = f"aes({_quoted(x)}, {_quoted(y)})" if y is not None else f"aes({_quoted(x)})"
+    if plot == "scatter" and color is not None:
+        mapping = mapping[:-1] + f", color={_quoted(color)})"
     code = f"ggplot({variable}, {mapping}) + {_GEOMS[plot]}"
     if plot == "bar" and frame.get_column(x).n_unique() > FLIP_ABOVE:
         code += " + coord_flip()"

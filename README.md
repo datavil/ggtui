@@ -32,7 +32,7 @@ ggtui --help
 
 The console starts with `from ggrust import *` and `from ggrust.data import *`. Console
 commands: `show(x)`, `help(x)`, `last()`, `save(...)`, `style(...)`, `clear()`,
-`edit(path)`, `browse()`. Keys: F1 help, F2/F3 plots (or ←/→ in the Plots tab), F4 zoom, F5 restart the kernel,
+`edit(path)`, `browse()`. Keys: F1 help, F2/F3 plots (or ←/→ in the Plots tab), Option+←/→ tabs, F4 zoom, F5 restart the kernel,
 F6 plot look, F7 compare, F8 script/console, Ctrl-Q quit. The full guide is in
 [docs/guide.md](docs/guide.md).
 

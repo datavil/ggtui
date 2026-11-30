@@ -142,6 +142,7 @@ edit):
 | d | A density of a numeric column. |
 | b | A bar chart of a text, categorical, boolean or integer column (on its side with more than 8 levels). |
 | s | A scatter: `s` on the x column, then `s` on the y column (Esc forgets x). |
+| Space | Marks the column (again unmarks it). With marks, `s` draws a scatter of the marked columns (x, y, then color) and `h`, `d`, `b` one plot per marked column; Esc clears the marks. |
 
 Quick plots need a frame with a name in the console (`show(cars)`, not
 `show(mpg.head())`), and say which key to press when a column does not suit the plot.
@@ -177,6 +178,7 @@ over 5 MB or not in UTF-8 are not opened (`ScriptError` in the console).
 | F1 | Help on the name under the cursor. |
 | F2 / F3 | Previous / next plot. |
 | ← / → | Previous / next plot, while the Plots tab has focus (click it, or Tab to it); Esc goes back to the input. |
+| Option+← / → | Previous / next tab (plots, data, help, variables), from anywhere. |
 | F4 | Zoom: the tabs take the whole screen (the plot is drawn again at that size); F4 again gives the console back. |
 | F5 | Restart the kernel. |
 | F6 | Next plot look: dark, light, none. |

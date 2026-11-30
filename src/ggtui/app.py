@@ -102,7 +102,8 @@ def _theme(base: str, name: str, focused: str) -> Theme:
 
     Everything is drawn in the terminal's own colors on its own background:
     frames in ``ansi_bright_black``, ``focused``
-    for the frame that has the focus, keys in the footer bold, not colored.
+    for the frame that has the focus, keys in the footer bold, not colored, and
+    cursors as bold text with no colored band.
     """
     quiet = "ansi_bright_black"
     variables = {
@@ -124,6 +125,14 @@ def _theme(base: str, name: str, focused: str) -> Theme:
         "scrollbar-background-hover": "ansi_default",
         "scrollbar-background-active": "ansi_default",
         "scrollbar-corner-color": "ansi_default",
+        # cursors (table columns and rows, menus): bold text, no colored band
+        "block-cursor-foreground": "ansi_default",
+        "block-cursor-background": "ansi_default",
+        "block-cursor-text-style": "bold",
+        "block-cursor-blurred-foreground": "ansi_default",
+        "block-cursor-blurred-background": "ansi_default",
+        "block-cursor-blurred-text-style": "bold",
+        "block-hover-background": "ansi_default",
     }
     return replace(BUILTIN_THEMES[base], name=name, variables=variables)
 
@@ -269,6 +278,8 @@ class Workspace(App[None]):
         Binding("ctrl+s", "save", "Save plot", priority=True),
         Binding("ctrl+l", "clear_log", "Clear log", show=False),
         Binding("ctrl+q", "quit", "Quit", priority=True),
+        Binding("alt+left", "cycle_tab(-1)", "◀ Tab", show=False, priority=True),
+        Binding("alt+right", "cycle_tab(1)", "Tab ▶", show=False, priority=True),
     ]
 
     def __init__(
@@ -1006,7 +1017,9 @@ class Workspace(App[None]):
         if view.frame is None:
             return
         try:
-            code = quick_plot_code(view.variable, view.frame, message.plot, message.x, message.y)
+            code = quick_plot_code(
+                view.variable, view.frame, message.plot, message.x, message.y, message.color
+            )
         except QuickPlotError as error:
             self.write_error(f"{type(error).__name__}: {error}")
             return
@@ -1506,6 +1519,13 @@ class Workspace(App[None]):
     def show_tab(self, tab: Tab) -> None:
         """Bring a tab to the front."""
         self.query_one("#side", TabbedContent).active = tab
+
+    def action_cycle_tab(self, step: int) -> None:
+        """Option+arrows: the previous or next of the plots, data, help and variables tabs."""
+        tabs: list[Tab] = ["plots-tab", "data-tab", "help-tab", "variables-tab"]
+        active = self.query_one("#side", TabbedContent).active
+        index = tabs.index(active) if active in tabs else 0
+        self.show_tab(tabs[(index + step) % len(tabs)])
 
     # --- status ------------------------------------------------------------------
 

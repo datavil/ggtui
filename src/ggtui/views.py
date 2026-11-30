@@ -18,6 +18,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING, ClassVar
 
+from rich.cells import cell_len
 from rich.segment import Segment
 from rich.style import Style
 from rich.text import Text
@@ -320,8 +321,8 @@ def _marker_style(color: str | None) -> str | None:
     return None
 
 
-def column_label(name: str, dtype: object) -> Text:
-    """Return a two-line column header: the name, then the type.
+def column_label(name: str, dtype: object, width: int = 0, mark: str = "") -> Text:
+    """Return a three-line column header: the name, a rule, then the type.
 
     Parameters
     ----------
@@ -329,14 +330,23 @@ def column_label(name: str, dtype: object) -> Text:
         The column's name.
     dtype : polars.DataType
         Its type.
+    width : int, default=0
+        The column's width in cells; the rule is at least as wide as the name and type.
+    mark : str, default=""
+        A marked column's role (``"x"``, ``"y"``, ``"color"`` or its place), shown
+        before the name; empty for an unmarked column.
 
     Returns
     -------
     Text
         The header.
     """
-    label = Text(name, style="bold")
-    label.append("\n" + _dtype_name(dtype), style="dim")
+    detail = _dtype_name(dtype)
+    title = f"● {mark} {name}" if mark else name
+    rule = "─" * max(width, cell_len(title), cell_len(detail))
+    label = Text(title, style="bold")
+    label.append("\n" + rule, style=RuledDataTable.RULE_STYLE)
+    label.append("\n" + detail, style="dim")
     return label
 
 
@@ -362,7 +372,9 @@ class DataView(Vertical):
 
     With the table focused, ``h``, ``d`` and ``b`` ask for a histogram, density or
     bar chart of the column under the cursor; ``s`` on one column then on another
-    asks for a scatter of the two (Esc forgets the first).
+    asks for a scatter of the two (Esc forgets the first). Space marks columns
+    instead: then ``s`` draws a scatter of the marked ones (x, y, then color) and
+    ``h``, ``d`` and ``b`` one plot per marked column; Esc clears the marks.
 
     Attributes
     ----------
@@ -372,6 +384,8 @@ class DataView(Vertical):
         The frame's name in the console, when it has one.
     scatter_x : str or None
         The column chosen for x by a first ``s``.
+    marked : list of str
+        The marked columns, in the order they were marked.
     """
 
     DEFAULT_CSS = """
@@ -384,9 +398,14 @@ class DataView(Vertical):
         Binding("d", "quick('d')", "Density"),
         Binding("b", "quick('b')", "Bar"),
         Binding("s", "quick('s')", "Scatter"),
+        Binding("space", "mark", "Mark column", show=False),
         Binding("escape", "forget_x", "Forget x", show=False),
     ]
-    _KEYS_TEXT = "keys on a column: h histogram · d density · b bar · s scatter (s on x, then y)"
+    _KEYS_TEXT = (
+        "keys on a column: h histogram · d density · b bar · s scatter (s on x, then y)"
+        " · space marks columns"
+    )
+    _ROLES = ("x", "y", "color")
 
     class QuickPlotAsked(Message):
         """A quick plot of the shown frame was asked for.
@@ -399,25 +418,33 @@ class DataView(Vertical):
             The x column.
         y : str or None
             The y column (a scatter).
+        color : str or None, default=None
+            The column for color (a scatter of three marked columns).
         """
 
-        def __init__(self, plot: QuickPlot, x: str, y: str | None) -> None:
+        def __init__(
+            self, plot: QuickPlot, x: str, y: str | None, color: str | None = None
+        ) -> None:
             super().__init__()
             self.plot: QuickPlot = plot
             self.x = x
             self.y = y
+            self.color = color
 
     def __init__(self, *, id: str | None = None, classes: str | None = None) -> None:
         super().__init__(id=id, classes=classes)
         self.frame: pl.DataFrame | None = None
         self.variable: str | None = None
         self.scatter_x: str | None = None
+        self.marked: list[str] = []
+        self._cells: list[list[str]] = []
+        self._widths: list[int] = []
 
     def compose(self) -> ComposeResult:
         """Make the title, the table and the keys line."""
         yield Static("No table yet: show(frame) puts a data frame here.", id="data-title")
         table = RuledDataTable(id="table", zebra_stripes=True, cursor_type="column")
-        table.header_height = 3  # name, type, rule
+        table.header_height = 4  # name, rule, type, rule
         yield table
         yield Static(self._KEYS_TEXT, id="data-keys")
 
@@ -441,6 +468,9 @@ class DataView(Vertical):
         plot = KEYS.get(key)
         if column is None or plot is None:
             return
+        if self.marked:
+            self._quick_marked(plot)
+            return
         if plot != "scatter":
             self.post_message(self.QuickPlotAsked(plot, column, None))
             return
@@ -457,9 +487,81 @@ class DataView(Vertical):
         self.query_one("#data-keys", Static).update(self._KEYS_TEXT)
         self.post_message(self.QuickPlotAsked("scatter", x, column))
 
-    def action_forget_x(self) -> None:
-        """Esc: forget the x column a first ``s`` chose."""
+    def _quick_marked(self, plot: QuickPlot) -> None:
+        """Ask for the quick plots of the marked columns, then clear the marks."""
+        marked = self.marked
+        if plot == "scatter":
+            if len(marked) < 2:
+                self.query_one("#data-keys", Static).update(
+                    Text.assemble(("scatter: ", "bold"), "mark one more column for y (space)")
+                )
+                return
+            color = marked[2] if len(marked) > 2 else None
+            self.post_message(self.QuickPlotAsked("scatter", marked[0], marked[1], color))
+        else:
+            for column in marked:
+                self.post_message(self.QuickPlotAsked(plot, column, None))
+        self.action_forget_x()
+
+    def action_mark(self) -> None:
+        """Space: mark the column under the cursor, or unmark it."""
+        column = self.column_under_cursor
+        if column is None:
+            return
+        if column in self.marked:
+            self.marked.remove(column)
+        else:
+            self.marked.append(column)
         self.scatter_x = None
+        self._relabel()
+        self._show_marks()
+
+    def _show_marks(self) -> None:
+        """Say on the keys line which columns are marked and what the keys do with them."""
+        if not self.marked:
+            self.query_one("#data-keys", Static).update(self._KEYS_TEXT)
+            return
+        roles = ", ".join(
+            f"{self._ROLES[index]} = {name}" if index < len(self._ROLES) else name
+            for index, name in enumerate(self.marked)
+        )
+        self.query_one("#data-keys", Static).update(
+            Text.assemble(
+                ("marked: ", "bold"),
+                roles,
+                " · s scatter · h/d/b one plot each · space unmarks · Esc clears",
+            )
+        )
+
+    def _fill(self) -> None:
+        """Fill the table from the shown frame's cells, each header with its mark."""
+        table = self.query_one("#table", RuledDataTable)
+        table.clear(columns=True)
+        if self.frame is None:
+            return
+        for index, (name, dtype) in enumerate(self.frame.schema.items()):
+            mark = ""
+            if name in self.marked:
+                place = self.marked.index(name)
+                mark = self._ROLES[place] if place < len(self._ROLES) else str(place + 1)
+            width = self._widths[index] if index < len(self._widths) else 0
+            table.add_column(column_label(name, dtype, width, mark), key=str(index))
+        table.add_rows(self._cells)
+
+    def _relabel(self) -> None:
+        """Draw the headers again with their marks, keeping the cursor and the scroll."""
+        table = self.query_one("#table", RuledDataTable)
+        cursor, scroll = table.cursor_coordinate, (table.scroll_x, table.scroll_y)
+        self._fill()
+        table.move_cursor(row=cursor.row, column=cursor.column, animate=False, scroll=False)
+        table.scroll_to(*scroll, animate=False)
+
+    def action_forget_x(self) -> None:
+        """Esc: forget the x column a first ``s`` chose, and clear the marks."""
+        self.scatter_x = None
+        if self.marked:
+            self.marked = []
+            self._relabel()
         self.query_one("#data-keys", Static).update(self._KEYS_TEXT)
 
     def show(
@@ -483,12 +585,14 @@ class DataView(Vertical):
             Its name in the console, for quick plots; None when it has none.
         """
         self.frame, self.variable = frame, variable
+        self.marked = []  # marks belong to the frame shown before
         self.action_forget_x()
-        table = self.query_one("#table", DataTable)
-        table.clear(columns=True)
-        for index, (name, dtype) in enumerate(frame.schema.items()):
-            table.add_column(column_label(name, dtype), key=str(index))
-        table.add_rows([_format_value(value) for value in row] for row in frame.iter_rows())
+        self._cells = [[_format_value(value) for value in row] for row in frame.iter_rows()]
+        self._widths = [
+            max((cell_len(row[index]) for row in self._cells), default=0)
+            for index in range(frame.width)
+        ]
+        self._fill()
         shown = f", first {frame.height:,} shown" if frame.height < rows else ""
         self.query_one("#data-title", Static).update(
             Text.assemble((title, "bold"), f"  {rows:,} rows x {frame.width:,} columns{shown}")
