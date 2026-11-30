@@ -598,6 +598,18 @@ def test_decode_png_undoes_every_filter_and_reads_rgb() -> None:
         decode_png(png.replace(header, struct.pack(">IIBBBBB", width, height, 8, 3, 0, 0, 0)))
 
 
+def test_status_line_sits_over_the_console_and_the_frames_align() -> None:
+    async def scenario(app: Workspace, pilot: Pilot[None]) -> None:
+        status = app.query_one("#status", Static).region
+        console = app.query_one("#console-frame").region
+        plot = app.query_one("#plot-area").region
+        assert status.y == 0 and status.height == 1
+        assert console.y == status.bottom
+        assert console.y == plot.y  # both frames' top borders on one row
+
+    _run(scenario)
+
+
 # --- kernel safety ---------------------------------------------------------------------
 
 
@@ -1527,13 +1539,14 @@ def test_a_dark_terminal_gets_the_dark_ansi_theme() -> None:
         editor = app.editor
         assert not app.query("#prompt") and editor.has_class("frame")  # its own compartment
         assert "Enter runs" in str(editor.border_subtitle)
-        assert editor.size.height == 1  # one line inside its frame
-        editor.set_text("a = 1\nb = 2\nc = 3")
+        assert editor.border_title == "input"
+        assert editor.size.height == 3  # three lines inside its frame, even when empty
+        editor.set_text("a = 1\nb = 2\nc = 3\nd = 4\ne = 5")
         await pilot.pause()
-        assert editor.size.height == 3  # the input grows with its lines
+        assert editor.size.height == 5  # the input grows with its lines
         await pilot.press("enter")  # a complete block runs
         await _until(lambda: not editor.text)
         await pilot.pause()
-        assert editor.size.height == 1  # and shrinks back
+        assert editor.size.height == 3  # and shrinks back to three
 
     _run(scenario)

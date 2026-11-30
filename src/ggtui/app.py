@@ -236,11 +236,12 @@ class Workspace(App[None]):
     #console { width: 1fr; }
     #console-frame { height: 1fr; }
     #log { height: 1fr; overflow-x: hidden; background: ansi_default; }
-    #code { height: auto; min-height: 3; max-height: 50vh; padding: 0;
+    #code { height: auto; min-height: 5; max-height: 50vh; padding: 0 1;
         background: ansi_default; }
     #script { height: 1fr; display: none; padding: 0 1; }
     Screen.scripting #script { display: block; }
     #side { width: 1fr; }
+    #side Tabs { height: 1; }
     #side Underline { display: none; }
     #side Tab { padding: 0 1; }
     #side TabPane { padding: 0; }
@@ -343,9 +344,10 @@ class Workspace(App[None]):
     # --- layout ------------------------------------------------------------------
 
     def compose(self) -> ComposeResult:
-        """Make the console, the tabs, the status line and the footer."""
+        """Make the status line over the console, the tabs and the footer."""
         with Horizontal(id="main"):
             with Vertical(id="console"):
+                yield Static("", id="status")
                 yield ScriptEditor(id="script", classes="frame")
                 with Vertical(id="console-frame", classes="frame"):
                     yield RichLog(id="log", wrap=True, markup=False, highlight=False, min_width=20)
@@ -361,7 +363,6 @@ class Workspace(App[None]):
                     yield HelpView(id="help", classes="frame")
                 with TabPane("variables", id="variables-tab"):
                     yield VariablesView(id="variables-view", classes="frame")
-        yield Static("", id="status")
         yield Footer()
 
     @property
@@ -387,6 +388,7 @@ class Workspace(App[None]):
     async def on_mount(self) -> None:
         """Start the kernel and the status line."""
         self.query_one("#console-frame").border_title = "console"
+        self.editor.border_title = "input"
         self.editor.border_subtitle = "Enter runs · Tab completes · ↑ history · Ctrl-R search"
         for name, title in (("#data", "data"), ("#help", "help"), ("#variables-view", "variables")):
             self.query_one(name).border_title = title
