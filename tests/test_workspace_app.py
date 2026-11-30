@@ -1032,9 +1032,22 @@ def test_describe_never_raises_and_skips_sorting_sets() -> None:
 
     assert describe("odd", Odd(), [])["kind"] == "value"
     assert describe("f", BadSignature(), [])["summary"] == "f(...)"
-    start = time.perf_counter()
-    big = describe("s", {str(n) for n in range(1_000_000)}, [])
-    assert big["summary"] == "set of 1,000,000 items" and time.perf_counter() - start < 0.2
+    comparisons = 0
+
+    class Item:  # counts comparisons: describing a set must not sort it
+        def __init__(self, number: int) -> None:
+            self.number = number
+
+        def __hash__(self) -> int:
+            return self.number
+
+        def __lt__(self, other: object) -> bool:
+            nonlocal comparisons
+            comparisons += 1
+            return self.number < getattr(other, "number", 0)
+
+    big = describe("s", {Item(n) for n in range(10_000)}, [])
+    assert big["summary"] == "set of 10,000 items" and comparisons == 0
 
 
 def test_completion_fixes_for_kernel_names() -> None:
@@ -1223,7 +1236,8 @@ def test_script_editor_sends_statements_and_saves(tmp_path: Path) -> None:
         assert "x = 1" not in script.read_text()
         # errors are typed and said in the console
         await _run_block(app, pilot, f"edit({str(tmp_path)!r})")
-        await _until(lambda: "it is a folder" in _log_text(app))
+        # The console wraps long lines, and where depends on the temp path's length.
+        await _until(lambda: "it is a folder" in " ".join(_log_text(app).split()))
         assert "ScriptError" in _log_text(app)
         done = await _run_block(app, pilot, "edit(5)")
         assert "TypeError" in str(done["error"])
