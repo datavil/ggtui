@@ -1,6 +1,6 @@
 # Splitting the terminal workspace into its own repo
 
-Status: in progress, 2026-11-30. Stage 1 done (uncommitted on the branch). Follows [workspace-app.md](workspace-app.md)
+Status: in progress, 2026-11-30. Stages 1 to 3 done; stage 3 is local only. Follows [workspace-app.md](workspace-app.md)
 (W0 to W3, workspace 0.4.0 on `prototype/terminal-graphics`).
 
 ## Goal
@@ -122,6 +122,21 @@ Done when: released on PyPI with the new function, `cargo test` and pytest green
 
 Done when: `uv tool install ggtui` gives a working app against released ggrust,
 checked by hand in Ghostty (plots, hover, typed features).
+
+**Result (2026-11-30, in the ggtui repo, local only):** the repo was made with
+`git filter-repo` from `prototype/terminal-graphics` (b7fc599), keeping the workspace
+files with their history (`python/ggrust/_workspace/` renamed to `src/ggtui/`), its
+three tests, the Textual traps memory and these two plans. Decisions by the user:
+the classic pane is dropped (decision 2; its helpers the app used moved to
+`completion.py`, `text.py` and `style.py`), and the inline Kitty `show()` goes to
+neither package (decision 3). The worker renders through
+`ggrust.to_png_with_tooltips` (scale 2.0, as before) with the pane size as
+`+ ggsize(...)`; the boundary test now refuses every private `ggrust._*` name. The
+hover parity test runs a pinned copy of `js/ggrust.js` (ggrust 1.1.0, 43e34ab) and
+skips on a newer ggrust. Dense plots: above 200,000 data rows (all frames of the
+plot, each counted once) the pane renders with `to_png` and shows no hover. The
+renderer hook for other libraries is not part of this stage. Still to do: ggrust
+1.2 release, the GitHub repo, the first PyPI upload and the hand check in Ghostty.
 
 ### Stage 4: close out the ggrust side
 

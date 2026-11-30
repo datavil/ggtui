@@ -23,8 +23,8 @@ from textual.binding import Binding, BindingType
 from textual.message import Message
 from textual.widgets import TextArea
 
-from ggrust._workspace.editor import INDENT, _has_python_highlighting, use_ansi_syntax
-from ggrust._workspace.errors import ScriptError
+from ggtui.editor import INDENT, _has_python_highlighting, use_ansi_syntax
+from ggtui.errors import ScriptError
 
 MAX_SCRIPT_BYTES = 5 << 20  # a larger file is refused (the editor holds it all)
 

@@ -92,7 +92,7 @@ def probe(timeout: float = 0.5) -> TerminalInfo:
 
     Sends a Kitty graphics query, a background color query (OSC 11) and a device
     attributes query (DA1), which every terminal answers, so the wait ends as soon
-    as the terminal has said all it will. ``GGRUST_WORKSPACE_KITTY=0`` or ``1``
+    as the terminal has said all it will. ``GGTUI_KITTY=0`` or ``1``
     overrides the graphics answer.
 
     Parameters
@@ -106,7 +106,7 @@ def probe(timeout: float = 0.5) -> TerminalInfo:
         What the terminal said; no Kitty graphics and ``"dark"`` when stdin or
         stdout is not a terminal.
     """
-    forced = os.environ.get("GGRUST_WORKSPACE_KITTY")
+    forced = os.environ.get("GGTUI_KITTY")
     info = TerminalInfo(kitty=False, style="dark")
     if sys.stdin.isatty() and sys.stdout.isatty():
         info = parse_probe(_ask_terminal(timeout))

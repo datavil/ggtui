@@ -38,8 +38,8 @@ _ORPHAN_AGE = 24 * 3600  # seconds before a file no index names is deleted
 def data_folder() -> Path:
     """Return the workspace's per-user data folder (not created here).
 
-    ``GGRUST_WORKSPACE_DATA`` wins; else ``~/Library/Application Support/ggrust/workspace``
-    on macOS and ``$XDG_DATA_HOME/ggrust/workspace`` (``~/.local/share`` by default)
+    ``GGTUI_DATA`` wins; else ``~/Library/Application Support/ggtui``
+    on macOS and ``$XDG_DATA_HOME/ggtui`` (``~/.local/share`` by default)
     elsewhere.
 
     Returns
@@ -47,13 +47,13 @@ def data_folder() -> Path:
     Path
         The folder.
     """
-    forced = os.environ.get("GGRUST_WORKSPACE_DATA")
+    forced = os.environ.get("GGTUI_DATA")
     if forced:
         return Path(forced).expanduser()
     if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "ggrust" / "workspace"
+        return Path.home() / "Library" / "Application Support" / "ggtui"
     base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
-    return Path(base) / "ggrust" / "workspace"
+    return Path(base) / "ggtui"
 
 
 @dataclass

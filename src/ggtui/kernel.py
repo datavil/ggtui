@@ -1,6 +1,6 @@
 """The app's side of the kernel: starts the worker process and talks to it.
 
-``Kernel`` starts ``python -m ggrust._workspace.worker`` on one end of a socket
+``Kernel`` starts ``python -m ggtui.worker`` on one end of a socket
 pair, reads its messages in an asyncio task and hands each to a callback, sends
 requests, interrupts (SIGINT, only while busy) and restarts it. Each worker gets a
 new ``generation`` number, so messages and plots of a dead worker can be told
@@ -23,7 +23,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import IO
 
-from ggrust._workspace import protocol
+from ggtui import protocol
 
 OnMessage = Callable[[protocol.Header, bytes, int], None]
 _STDERR_TAIL = 2000  # characters of the worker's stderr shown when it fails to start
@@ -90,7 +90,7 @@ class Kernel:
         self.busy = False
         self.ready = asyncio.Event()
         self.started_at = 0.0
-        self.command = [sys.executable, "-m", "ggrust._workspace.worker"]
+        self.command = [sys.executable, "-m", "ggtui.worker"]
         self.environment: dict[str, str] = {}
         self._stderr: IO[bytes] | None = None
         self._stopping: set[int] = set()

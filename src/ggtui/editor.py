@@ -28,8 +28,8 @@ from textual.widgets import Input, OptionList, TextArea
 from textual.widgets.option_list import Option
 from textual.widgets.text_area import TextAreaTheme
 
-from ggrust._workspace.classic.pane_repl import dedent_block
-from ggrust._workspace.completion import Candidate, candidates, code_before, fragment
+from ggtui.completion import Candidate, candidates, code_before, fragment
+from ggtui.text import dedent_block
 
 INDENT = "    "
 
@@ -66,7 +66,7 @@ def _ansi_syntax() -> TextAreaTheme:
         **dict.fromkeys(keywords, keyword),
         **dict.fromkeys(names + types, name),
     }
-    return TextAreaTheme("ggrust-ansi", syntax_styles=styles)
+    return TextAreaTheme("ggtui-ansi", syntax_styles=styles)
 
 
 ANSI_SYNTAX = _ansi_syntax()

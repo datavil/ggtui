@@ -1,6 +1,6 @@
 """The workspace's kernel: runs code in its own namespace and renders plots.
 
-Started by the app as ``python -m ggrust._workspace.worker <fd>`` with one end of a
+Started by the app as ``python -m ggtui.worker <fd>`` with one end of a
 socket pair. It answers one request at a time. Every request may carry the pane's
 ``width`` and ``height`` (device pixels), the plot ``style`` and the ``current``
 plot (the one on screen), which the kernel remembers.
@@ -16,7 +16,7 @@ plot (the one on screen), which the kernel remembers.
 - ``tooltips`` (``plot``, ``plot_size``, ``plot_style``): sends ``tooltips`` with
   the plot's hover payload as rendered at that size and style, for hover in the
   app. Every render builds the PNG and this payload together
-  (``ggrust._ggrust.render_png_with_tooltips``), so the targets are those of the
+  (``ggrust.to_png_with_tooltips``), so the targets are those of the
   PNG on screen; the kernel keeps the payloads of its last ``KEPT_TOOLTIPS``
   renders and builds again only for an older one.
 - ``adopt`` (``spec_file``, ``restore``): loads a plot saved by an earlier kernel
@@ -30,7 +30,7 @@ Kitty graphics): every ``plot`` message is then followed by ``preview`` (``plot`
 A ``run`` may carry ``filename`` (a script's path: tracebacks name its lines, and
 its folder is importable). Before every ``done`` of a ``run``, and once after
 ``ready``, the kernel sends ``variables`` (``items``: the user's names, see
-``variables.describe``). When ``GGRUST_WORKSPACE_SPECS`` names a folder, every new
+``variables.describe``). When ``GGTUI_SPECS`` names a folder, every new
 plot is also pickled there (when small enough) and its ``plot`` message says where
 (``spec_file``), so the app can have it re-rendered after a restart.
 
@@ -47,6 +47,7 @@ from __future__ import annotations
 import ast
 import builtins
 import io
+import json
 import os
 import signal
 import socket
@@ -58,14 +59,14 @@ import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from ggrust._workspace import protocol
-from ggrust._workspace.classic.pane_repl import dedent_block
-from ggrust._workspace.errors import WorkspaceError
-from ggrust._workspace.variables import Variable, describe, user_names
+from ggtui import protocol
+from ggtui.errors import WorkspaceError
+from ggtui.style import plot_title, styled
+from ggtui.text import dedent_block
+from ggtui.variables import Variable, describe, user_names
 
 if TYPE_CHECKING:
     import polars as pl
-
     from ggrust.plot.core import PlotSpec
     from ggrust.plot.subplots import SupPlotsSpec
 
@@ -76,6 +77,10 @@ MAX_TABLE_ROWS = 10_000  # rows of a frame sent to the Data tab
 STYLES = ("dark", "light", "none")
 MAX_SPEC_BYTES = 8 << 20  # a plot whose pickle is larger is not saved for re-rendering
 KEPT_TOOLTIPS = 4  # hover payloads of the last renders kept (a 100k-point one is ~3 MB)
+# Data rows (all frames of a plot, each counted once) above which a plot renders
+# without hover: tooltips grow with the rows (1M points: ~39 MB of JSON, ~580 MB peak).
+MAX_HOVER_ROWS = 200_000
+NO_TOOLTIPS = b'{"layers": []}'  # the payload of a plot rendered without hover
 _SHOW = "__ggrust_show__"
 
 
@@ -97,8 +102,8 @@ class _Worker:
         self.tooltips: dict[tuple[int, int, int, str], bytes] = {}
         self.titles: dict[int, str] = {}  # plot index to its ggtitle text
         self.baseline: dict[str, object] = {}  # the names the console started with
-        self.spec_folder = os.environ.get("GGRUST_WORKSPACE_SPECS") or None
-        self.spec_token = f"{os.environ.get('GGRUST_WORKSPACE_TOKEN', 'kernel')}-{os.getpid()}"
+        self.spec_folder = os.environ.get("GGTUI_SPECS") or None
+        self.spec_token = f"{os.environ.get('GGTUI_TOKEN', 'kernel')}-{os.getpid()}"
         self.spec_files: dict[int, str] = {}  # plot index to its pickle
         # name -> (value, description): a library or user object bound to the same
         # name as before is not described again (its repr may be slow)
@@ -157,8 +162,6 @@ class _Worker:
 
     def send_preview(self, plot: Plot, index: int) -> None:
         """Render ``plot`` tiny, one pixel per half cell of the preview, and send it."""
-        from ggrust._workspace.classic.viewer import styled
-
         columns, rows = self.preview or (1, 1)
         width, height = self.size[0] / SCALE, self.size[1] / SCALE
         scale = min(columns / width, 2 * rows / height)
@@ -216,11 +219,9 @@ class _Worker:
 
         Read once per plot (``as_dict`` can be slow on large inline data).
         """
-        from ggrust._workspace.classic.viewer import _title
-
         if index not in self.titles:
             try:
-                self.titles[index] = _title(plot)
+                self.titles[index] = plot_title(plot)
             except Exception:  # a title is a nicety: never fail a render for it
                 self.titles[index] = ""
         return self.titles[index]
@@ -234,7 +235,7 @@ class _Worker:
     ) -> bytes:
         """Render ``plot`` at ``size`` (device pixels) in ``style``; keep its hover payload.
 
-        One build gives the PNG and the tooltips (``render_png_with_tooltips``);
+        One build gives the PNG and the tooltips (``to_png_with_tooltips``);
         the payload is kept under ``(index, width, height, style)`` for
         ``send_tooltips``, the oldest dropped beyond ``KEPT_TOOLTIPS``. Build
         warnings are dropped (the pane shows the plot, not its warnings).
@@ -244,20 +245,22 @@ class _Worker:
         bytes
             The PNG.
         """
-        from ggrust._ggrust import render_png_with_tooltips
-        from ggrust._render import _engine_input
-        from ggrust._workspace.classic.viewer import styled
+        from ggrust import ggsize, to_png_with_tooltips
 
         width, height = size
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            spec_json, frames, functions = _engine_input(
-                styled(plot, style), (width / SCALE, height / SCALE), True
-            )
-        png, tooltips, _ = render_png_with_tooltips(spec_json, frames, SCALE, functions)
+            sized = styled(plot, style) + ggsize(width / SCALE, height / SCALE)
+            if data_rows(plot) > MAX_HOVER_ROWS:
+                buffer = io.BytesIO()
+                sized.to_png(buffer, scale=SCALE)
+                png, tooltips = buffer.getvalue(), NO_TOOLTIPS
+            else:
+                result = to_png_with_tooltips(sized, scale=SCALE)
+                png, tooltips = result.png, json.dumps(result.tooltips).encode()
         key = (index, width, height, style)
         self.tooltips.pop(key, None)
-        self.tooltips[key] = tooltips.encode()
+        self.tooltips[key] = tooltips
         while len(self.tooltips) > KEPT_TOOLTIPS:
             del self.tooltips[next(iter(self.tooltips))]
         return png
@@ -416,8 +419,8 @@ class _Worker:
 
     def help_by_name(self, name: str) -> None:
         """Send the help page of a dotted name in the namespace, then ``done``."""
-        from ggrust._workspace.classic.pane_repl import _Completer
-        from ggrust._workspace.pane_pages import help_text
+        from ggtui.completion import _Completer
+        from ggtui.pane_pages import help_text
 
         error = None
         try:
@@ -609,7 +612,7 @@ class Commands:
         target : object
             A function, class or other object, such as ``geom_point``.
         """
-        from ggrust._workspace.pane_pages import help_text
+        from ggtui.pane_pages import help_text
 
         title, text = help_text(target)
         self._worker.send({"kind": "help", "title": title, "text": text})
@@ -745,9 +748,9 @@ class Commands:
 
         plot = self.last()
         if self._worker.browse_folder is None:  # the app's folder, which it deletes on quit
-            folder = os.environ.get("GGRUST_WORKSPACE_BROWSE") or ""
+            folder = os.environ.get("GGTUI_BROWSE") or ""
             if not os.path.isdir(folder):
-                folder = tempfile.mkdtemp(prefix="ggrust-browse-")
+                folder = tempfile.mkdtemp(prefix="ggtui-browse-")
             self._worker.browse_folder = folder
         index = self._worker.current
         name = f"plot-{index}-{time.time_ns()}.html"
@@ -799,6 +802,62 @@ def _is_plot(value: object) -> bool:
     from ggrust.plot.subplots import SupPlotsSpec
 
     return isinstance(value, PlotSpec | SupPlotsSpec)
+
+
+def data_rows(plot: Plot) -> int:
+    """Return the data rows a plot draws from: every frame in its spec, each counted once.
+
+    Frames are the plot's and its layers' ``data`` (and those of a grid's figures).
+    Polars (eager or lazy) and pandas frames count their rows, a dict of columns its
+    longest column; anything else counts 0. Nothing is copied.
+
+    Parameters
+    ----------
+    plot : PlotSpec or SupPlotsSpec
+        The plot or grid of plots.
+
+    Returns
+    -------
+    int
+        The total row count.
+    """
+    seen: set[int] = set()
+    total = 0
+    stack: list[object] = [plot.as_dict()]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key == "data" and value is not None:
+                    if id(value) not in seen:
+                        seen.add(id(value))
+                        total += _frame_rows(value)
+                elif isinstance(value, dict | list):
+                    stack.append(value)
+        elif isinstance(node, list):
+            stack.extend(node)
+    return total
+
+
+def _frame_rows(data: object) -> int:
+    """Return the rows of one ``data`` value (0 when it has no row count).
+
+    A polars LazyFrame runs its query to count (ggrust collects it to draw anyway).
+    """
+    import polars as pl
+
+    if isinstance(data, pl.LazyFrame):
+        return int(data.select(pl.len()).collect().item())
+    if isinstance(data, dict):
+        lengths = [len(column) for column in data.values() if hasattr(column, "__len__")]
+        return max(lengths, default=0)
+    height = getattr(data, "height", None)  # polars DataFrame
+    if isinstance(height, int):
+        return height
+    shape = getattr(data, "shape", None)  # pandas DataFrame
+    if isinstance(shape, tuple) and shape and isinstance(shape[0], int):
+        return shape[0]
+    return 0
 
 
 def _variable_name(namespace: dict[str, object], value: object) -> str | None:

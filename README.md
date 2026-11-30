@@ -1,0 +1,57 @@
+# ggtui
+
+A terminal workspace for [ggrust](https://github.com/datavil/ggrust) plots, in the
+spirit of RStudio: a Python console on the left, and Plots, Data, Help and Variables
+tabs on the right, in one full-screen app in your terminal. Every plot you type is
+drawn in the Plots tab at its size, with hover tooltips as in ggrust's HTML output.
+
+```python
+ggplot(mpg, aes("displ", "hwy", color="class")) + geom_point()
+```
+
+## Install
+
+```bash
+uv tool install ggtui
+```
+
+or `pipx install ggtui`, or `pip install ggtui` in a project. ggtui needs macOS or
+Linux, and is best in a terminal with Kitty graphics (Ghostty, Kitty, WezTerm); other
+terminals get a coarse half-block preview of each plot.
+
+## Use
+
+```bash
+ggtui                          # open the workspace
+ggtui --demo                   # with a few example plots
+ggtui run analysis.py --watch  # run a script, again on every save
+ggtui --help
+```
+
+The console starts with `from ggrust import *` and `from ggrust.data import *`. Console
+commands: `show(x)`, `help(x)`, `last()`, `save(...)`, `style(...)`, `clear()`,
+`edit(path)`, `browse()`. Keys: F1 help, F2/F3 plots, F4 zoom, F5 restart the kernel,
+F6 plot look, F7 compare, F8 script/console, Ctrl-Q quit. The full guide is in
+[docs/guide.md](docs/guide.md).
+
+Plots drawn from more than 200,000 data rows show no hover (their tooltips would take
+hundreds of MB); everything else works as usual.
+
+## Develop
+
+ggtui needs `ggrust.to_png_with_tooltips`, which ships in ggrust 1.2. **Until 1.2 is
+on PyPI, `pyproject.toml` points uv at a local ggrust checkout** next to this repo
+(`[tool.uv.sources] ggrust = { path = "../ggrust", editable = true }`), so `uv sync`
+builds ggrust from source (Rust toolchain needed). Remove that override once 1.2 is
+released.
+
+```bash
+uv sync
+make check   # ruff, ty, pytest (Textual pilot tests included)
+```
+
+See [AGENTS.md](AGENTS.md) for the rules of the repo.
+
+## License
+
+MIT

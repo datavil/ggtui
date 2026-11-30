@@ -3,7 +3,7 @@
 Completes keyword arguments of the call being typed (``geom_point(si`` gives
 ``size=``) and names (``geom_po`` gives ``geom_point(``), each with one line of
 documentation: the parameter's line from the NumPy docstring, or the object's
-summary. Reuses the classic REPL's completer (``ggrust._workspace.classic.pane_repl._Completer``).
+summary. Keyword completion is ``_Completer`` (Python's completer plus ``name=``).
 Runs in the app, so it never waits for the kernel: over a namespace of
 ``from ggrust import *`` and ``from ggrust.data import *``, plus the names the user
 made in the kernel (``kernel_namespace``, from the kernel's ``variables``), which
@@ -15,17 +15,182 @@ This module has no UI.
 
 from __future__ import annotations
 
+import builtins
+import contextlib
 import inspect
 import keyword
 import re
+import rlcompleter
 import sys
 import types
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from functools import cache
 
-from ggrust._workspace.classic.pane_repl import _call_at_end, _Completer, _typed_keywords
-from ggrust._workspace.variables import Variable
+from ggtui.variables import Variable
+
+# --- keyword completion --------------------------------------------------------
+
+_CALL = re.compile(r"([A-Za-z_][\w.]*)\($")
+_TYPED_KEYWORD = re.compile(r"(?:^|,)\s*([A-Za-z_]\w*)\s*=(?!=)")
+
+
+def _code_only(line: str) -> str | None:
+    """Return ``line`` with string contents blanked and any comment cut off.
+
+    Brackets and ``=`` inside strings and comments then no longer count. Returns None
+    when the line ends inside a string (nothing to complete there).
+    """
+    out: list[str] = []
+    index, quote = 0, ""
+    while index < len(line):
+        character = line[index]
+        if quote:
+            if character == "\\":
+                out.append("  ")
+                index += 2
+                continue
+            if line.startswith(quote, index):
+                out.append(quote)
+                index += len(quote)
+                quote = ""
+                continue
+            out.append(" ")
+        elif character == "#":
+            break
+        elif character in "'\"":
+            quote = character * 3 if line.startswith(character * 3, index) else character
+            out.append(quote)
+            index += len(quote)
+            continue
+        else:
+            out.append(character)
+        index += 1
+    return None if quote else "".join(out)
+
+
+def _call_at_end(line: str) -> tuple[str, str] | None:
+    """Return the innermost call still open at the end of ``line``, and its arguments so far.
+
+    The arguments are the text typed at the call's own level (nested brackets left out).
+    """
+    code = _code_only(line)
+    if code is None:
+        return None
+    depth = 0
+    for index in range(len(code) - 1, -1, -1):
+        character = code[index]
+        if character in ")]}":
+            depth += 1
+        elif character in "([{":
+            if depth:
+                depth -= 1
+            elif character == "(":
+                match = _CALL.search(code[: index + 1])
+                if match is None:
+                    return None
+                arguments: list[str] = []
+                level = 0
+                for character in code[index + 1 :]:
+                    if character in "([{":
+                        level += 1
+                    elif character in ")]}":
+                        level -= 1
+                    elif level == 0:
+                        arguments.append(character)
+                return match.group(1), "".join(arguments)
+            else:
+                return None
+    return None
+
+
+def _open_call(line: str) -> str | None:
+    """Return the dotted name of the innermost call still open at the end of ``line``."""
+    call = _call_at_end(line)
+    return None if call is None else call[0]
+
+
+def _typed_keywords(line: str) -> set[str]:
+    """Return the keywords already given in the call still open at the end of ``line``."""
+    call = _call_at_end(line)
+    return set() if call is None else set(_TYPED_KEYWORD.findall(call[1]))
+
+
+def _keywords(target: object) -> list[str]:
+    """Return the keyword arguments ``target`` accepts, in signature order."""
+    try:
+        parameters = inspect.signature(target).parameters.values()  # ty: ignore[invalid-argument-type]
+    except (TypeError, ValueError):
+        return []
+    usable = (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+    return [parameter.name for parameter in parameters if parameter.kind in usable]
+
+
+class _Completer(rlcompleter.Completer):
+    """Python's completer, plus ``name=`` for the keywords of the call being typed.
+
+    Inside ``geom_point(``, typing ``s`` and Tab lists ``stat=``, ``show_legend=``,
+    ``sampling=`` and ``size_unit=``; when no keyword matches, names complete as usual.
+    After a bare ``(`` the new REPL's Tab indents instead: type a letter first.
+    The call's name is looked up as a plain dotted name in the namespace (attribute
+    access only, nothing is called).
+    """
+
+    def __init__(self, namespace: dict[str, object], line: Callable[[], str]) -> None:
+        super().__init__(namespace)
+        self.namespace_ = namespace
+        self.line = line
+        self.matches_: list[str] = []
+
+    def lookup(self, dotted: str) -> object | None:
+        """Return the object a dotted name refers to in the namespace, without calling anything."""
+        parts = dotted.split(".")
+        if parts[0] not in self.namespace_ and not hasattr(builtins, parts[0]):
+            return None
+        target = self.namespace_.get(parts[0], getattr(builtins, parts[0], None))
+        for part in parts[1:]:
+            owner = target
+            target = inspect.getattr_static(owner, part, None)
+            if target is None:
+                return None
+            # bind methods as attribute access would (without running any code), so the
+            # signature drops ``self`` / ``cls``
+            if isinstance(target, staticmethod):
+                target = target.__func__
+            elif isinstance(target, classmethod):
+                cls = owner if isinstance(owner, type) else type(owner)
+                target = types.MethodType(target.__func__, cls)
+            elif isinstance(target, types.FunctionType) and not isinstance(
+                owner, type | types.ModuleType
+            ):
+                target = types.MethodType(target, owner)
+        return target
+
+    def complete(self, text: str, state: int) -> str | None:
+        if state == 0:
+            self.matches_ = []
+            with contextlib.suppress(Exception):  # completion must never raise
+                line = self.line()
+                before = line[: len(line) - len(text)] if line.endswith(text) else line
+                call = _open_call(before)
+                if call is not None and not keyword.iskeyword(call):
+                    target = self.lookup(call)
+                    if target is not None and (text == "" or text.isidentifier()):
+                        typed = _typed_keywords(before)
+                        self.matches_ = [
+                            f"{name}="
+                            for name in _keywords(target)
+                            if name.startswith(text) and name not in typed
+                        ]
+            if text and not self.matches_:  # keywords that match win; else names
+                base: list[str] = []
+                index = 0
+                while (match := super().complete(text, index)) is not None:
+                    base.append(match)
+                    index += 1
+                self.matches_ += [match for match in base if match not in self.matches_]
+        return self.matches_[state] if state < len(self.matches_) else None
+
 
 _FRAGMENT = re.compile(r"[^\W\d][\w.]*$|$")
 _WORD_CHARACTER = re.compile(r"[\w.]")
@@ -106,6 +271,7 @@ class KernelFunction(KernelName):
     """A kernel name that is callable (a function or class): completion adds ``(``."""
 
     def __call__(self, *arguments: object, **keywords: object) -> None:
+        """Refuse: a stand-in is only looked at (signature, help), never called."""
         raise TypeError("a stand-in for a name of the kernel cannot be called")
 
 
@@ -155,7 +321,7 @@ def _loaded_type(module: object, qualname: object) -> type | None:
 
 
 class _NamespaceCompleter(_Completer):
-    """The classic completer, with ``KernelName`` attributes looked up on their type."""
+    """The keyword completer, with ``KernelName`` attributes looked up on their type."""
 
     def lookup(self, dotted: str) -> object | None:
         head, _, rest = dotted.partition(".")
@@ -335,7 +501,7 @@ def summary(target: object) -> str:
 def candidates(text: str, namespace: dict[str, object] | None = None) -> list[Candidate]:
     """Return the completions for the code ``text`` (up to the cursor).
 
-    Keyword arguments of the call being typed win over names, as in the classic REPL.
+    Keyword arguments of the call being typed win over names.
 
     Parameters
     ----------

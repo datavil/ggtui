@@ -16,7 +16,7 @@ import zlib
 from rich.style import Style
 from rich.text import Text
 
-from ggrust._workspace.errors import PreviewError
+from ggtui.errors import PreviewError
 
 _SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _CHANNELS = {2: 3, 6: 4}  # PNG color type: channels per pixel (RGB, RGBA)

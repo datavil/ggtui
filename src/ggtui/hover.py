@@ -1,7 +1,7 @@
 """Hover tooltips of a plot in the terminal: find what is under the cursor, say what it is.
 
 The kernel builds the tooltips payload the HTML output embeds
-(``ggrust._ggrust.render_png_with_tooltips``: hover targets in scene pixels and every row's
+(``ggrust.to_png_with_tooltips``: hover targets in scene pixels and every row's
 text, formatted by the Rust core). ``HoverIndex`` reads it once and answers
 ``lookup(x, y)`` the way ``js/ggrust.js`` does (same constants and rules: nearest
 point within its reach, every shape under the cursor, bars and lines along x, one
@@ -20,7 +20,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Literal, TypedDict
 
-from ggrust._workspace.errors import HoverError
+from ggtui.errors import HoverError
 
 # lets-plot constants, as in js/ggrust.js (TooltipDefaults, LocatedTargetsPicker)
 POINT_REACH = 5.1  # px beyond a point's radius
@@ -321,7 +321,7 @@ class HoverIndex:
     Parameters
     ----------
     payload : str or bytes
-        The tooltips JSON of ``ggrust._ggrust.render_png_with_tooltips``.
+        The tooltips JSON of ``ggrust.to_png_with_tooltips``.
 
     Raises
     ------

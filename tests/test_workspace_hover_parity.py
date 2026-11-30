@@ -1,9 +1,13 @@
-"""The workspace's hover lookup (``_workspace/hover.py``) against the HTML runtime's.
+"""ggtui's hover lookup (``ggtui/hover.py``) against the HTML runtime's.
 
-``HoverIndex.lookup`` is a Python copy of ``lookup`` in ``js/ggrust.js``. These tests
-catch drift between the two: the constants must be equal, and the same cursor
-positions over the same payloads (from ``render_png_with_tooltips``, as the kernel
-sends them) must find the same targets in both, the runtime run by node. (No geom
+``HoverIndex.lookup`` is a Python copy of ``lookup`` in ggrust's ``js/ggrust.js``,
+pinned in ``tests/pinned/ggrust.js`` with the ggrust version it came from
+(``PINNED_GGRUST``). These tests catch drift between the two: the constants must be
+equal, and the same cursor positions over the same payloads (from
+``ggrust.to_png_with_tooltips``, as the kernel sends them) must find the same
+targets in both, the runtime run by node. They skip when the installed ggrust is
+newer than the pin, so a new ggrust release asks for a re-pin (see
+``tests/pinned/README.md``) instead of silently testing an old runtime. (No geom
 makes polygon targets yet, so the polygon rule is covered by the hand-written
 payload in ``test_workspace_app.py`` only.)
 """
@@ -16,6 +20,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import ggrust
 import numpy as np
 import pytest
 from ggrust import (
@@ -26,14 +31,31 @@ from ggrust import (
     geom_tile,
     ggplot,
     ggsize,
+    to_png_with_tooltips,
 )
-from ggrust._ggrust import render_png_with_tooltips
-from ggrust._render import _engine_input
-from ggrust._workspace import hover
-from ggrust._workspace.hover import HoverIndex
 from ggrust.plot.core import PlotSpec
 
-RUNTIME = Path(__file__).resolve().parents[1] / "js" / "ggrust.js"
+from ggtui import hover
+from ggtui.hover import HoverIndex
+
+RUNTIME = Path(__file__).resolve().parent / "pinned" / "ggrust.js"
+PINNED_GGRUST = "1.1.0"  # the ggrust version ``RUNTIME`` was copied from
+
+
+def _release(version: str) -> tuple[int, ...]:
+    """Return the numeric release part of a version string (``1.2.0rc1`` -> (1, 2, 0))."""
+    found = re.match(r"\d+(?:\.\d+)*", version)
+    return tuple(int(part) for part in found.group(0).split(".")) if found else ()
+
+
+pytestmark = pytest.mark.skipif(
+    _release(ggrust.__version__) > _release(PINNED_GGRUST),
+    reason=(
+        f"installed ggrust {ggrust.__version__} is newer than the pinned runtime "
+        f"(tests/pinned/ggrust.js, ggrust {PINNED_GGRUST}): re-pin it, see "
+        "tests/pinned/README.md"
+    ),
+)
 WIDTH, HEIGHT = 400, 300  # layout pixels of every plot here
 STEP = 3  # px between sampled cursor positions
 
@@ -46,7 +68,7 @@ def test_constants_match_the_runtime() -> None:
     source = RUNTIME.read_text(encoding="utf-8")
     for name in ("POINT_REACH", "CUTOFF", "AREA_DISTANCE", "CELL"):
         found = re.search(rf"^\s*var {name} = ([0-9.]+);", source, re.MULTILINE)
-        assert found, f"{name} is no longer a 'var' in js/ggrust.js"
+        assert found, f"{name} is no longer a 'var' in the pinned ggrust.js"
         assert float(found.group(1)) == getattr(hover, name), name
 
 
@@ -88,9 +110,7 @@ def _plots() -> dict[str, PlotSpec]:
 
 def _payload(plot: PlotSpec) -> str:
     """The hover payload of ``plot`` as the workspace kernel builds it."""
-    spec_json, frames, functions = _engine_input(plot, (WIDTH, HEIGHT), True)
-    _, tooltips, _ = render_png_with_tooltips(spec_json, frames, 2.0, functions)
-    return tooltips
+    return json.dumps(to_png_with_tooltips(plot, scale=2.0).tooltips)
 
 
 def _cursors() -> list[tuple[float, float]]:
@@ -161,17 +181,18 @@ def test_the_kernel_answers_hover_from_the_render_it_sent(
     """``tooltips`` after a render reuses that build's payload; an old render builds again."""
     import socket
 
-    from ggrust import _ggrust
-    from ggrust._workspace import worker as worker_module
+    from ggrust import PngWithTooltips
+
+    from ggtui import worker as worker_module
 
     builds: list[str] = []
-    real = _ggrust.render_png_with_tooltips
+    real = ggrust.to_png_with_tooltips
 
-    def counted(*arguments: object) -> tuple[bytes, str, list[str]]:
+    def counted(plot: PlotSpec, *, scale: float = 2.0) -> PngWithTooltips:
         builds.append("build")
-        return real(*arguments)  # ty: ignore[invalid-argument-type]
+        return real(plot, scale=scale)
 
-    monkeypatch.setattr(_ggrust, "render_png_with_tooltips", counted)
+    monkeypatch.setattr(ggrust, "to_png_with_tooltips", counted)
     left, right = socket.socketpair()
     try:
         kernel = worker_module._Worker(left)

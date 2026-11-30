@@ -28,7 +28,7 @@ from textual.message import Message
 from textual.strip import Strip
 from textual.widget import Widget
 
-from ggrust._workspace.terminal import _wrap_for_tmux
+from ggtui.terminal import _wrap_for_tmux
 
 _PLACEHOLDER = "\U0010eeee"
 _CHUNK = 4096  # base64 bytes per graphics command, as the protocol asks

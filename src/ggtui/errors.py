@@ -34,7 +34,7 @@ class QuickPlotError(ValueError):
 class ScriptError(ValueError):
     """A script cannot be run, opened or saved.
 
-    Raised by ``ggrust run`` for a script it cannot run (missing, a folder, not
+    Raised by ``ggtui run`` for a script it cannot run (missing, a folder, not
     readable), and shown in the console when the Script editor cannot open a file
     (a folder, too large, not UTF-8) or save it (missing folder, no permission).
     The message names the path and what was expected.

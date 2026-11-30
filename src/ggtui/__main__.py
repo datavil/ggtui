@@ -1,5 +1,5 @@
-"""Run the workspace app: ``python -m ggrust._workspace [--demo]`` (``ggrust`` does the same)."""
+"""Run ggtui as a module: ``python -m ggtui [--demo | run SCRIPT [--watch]]`` (as ``ggtui``)."""
 
-from ggrust._workspace.app import main
+from ggtui.cli import main
 
 main()

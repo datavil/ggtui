@@ -11,8 +11,8 @@ fills the Data tab (whose keys write quick plots into the console), ``help(x)`` 
 F1 the Help tab; the Variables tab lists the kernel's names after every block, and
 completion sees them. With a data folder, the input history and the plot list
 (PNGs, plus pickled specs so a new kernel can re-render them) survive a restart
-(``session.SessionStore``). ``ggrust run script.py [--watch]`` runs a script in the
-console, again on every save. The look follows the classic pane: the terminal's
+(``session.SessionStore``). ``ggtui run script.py [--watch]`` runs a script in the
+console, again on every save. The look follows the terminal's
 own colors (``THEMES``, Textual's ANSI themes with quiet keys and scrollbars), every
 region in a thin dim rounded frame with its title in the top edge. This module does
 not run user code itself.
@@ -54,26 +54,33 @@ from textual.widgets import (
     TextArea,
 )
 
-from ggrust._workspace import protocol
-from ggrust._workspace.classic.pane_repl import _call_at_end, _duration
-from ggrust._workspace.completion import KernelName, code_before, kernel_namespace, lookup, word_at
-from ggrust._workspace.editor import CodeEditor, CompletionMenu, HistorySearch
-from ggrust._workspace.errors import (
+from ggtui import protocol
+from ggtui.completion import (
+    KernelName,
+    _call_at_end,
+    code_before,
+    kernel_namespace,
+    lookup,
+    word_at,
+)
+from ggtui.editor import CodeEditor, CompletionMenu, HistorySearch
+from ggtui.errors import (
     HoverError,
     KernelStartError,
     PreviewError,
     QuickPlotError,
     ScriptError,
 )
-from ggrust._workspace.hover import HoverIndex
-from ggrust._workspace.kernel import Exit, Kernel
-from ggrust._workspace.kitty_image import KittyImage
-from ggrust._workspace.quick_plots import quick_plot_code
-from ggrust._workspace.script import ScriptEditor
-from ggrust._workspace.session import SessionStore, StoredPlot, data_folder
-from ggrust._workspace.terminal import Style, TerminalInfo, cell_size, probe
-from ggrust._workspace.variables import Variable
-from ggrust._workspace.views import DataView, HelpView, PlotView, VariablesView
+from ggtui.hover import HoverIndex
+from ggtui.kernel import Exit, Kernel
+from ggtui.kitty_image import KittyImage
+from ggtui.quick_plots import quick_plot_code
+from ggtui.script import ScriptEditor
+from ggtui.session import SessionStore, StoredPlot, data_folder
+from ggtui.terminal import Style, TerminalInfo, cell_size, probe
+from ggtui.text import duration
+from ggtui.variables import Variable
+from ggtui.views import DataView, HelpView, PlotView, VariablesView
 
 KEPT_PNGS = 12  # plots whose PNG the app keeps in memory
 STARTS_BEFORE_GIVING_UP = 3  # kernel starts in a row that die before ``ready``
@@ -90,17 +97,17 @@ Tab = Literal["plots-tab", "data-tab", "help-tab", "variables-tab"]
 
 
 def _theme(base: str, name: str, focused: str) -> Theme:
-    """Return Textual's ANSI theme ``base`` with ggrust's quiet frames, keys and scrollbars.
+    """Return Textual's ANSI theme ``base`` with ggtui's quiet frames, keys and scrollbars.
 
     Everything is drawn in the terminal's own colors on its own background:
-    frames in ``ansi_bright_black`` (the classic pane's dim frame), ``focused``
+    frames in ``ansi_bright_black``, ``focused``
     for the frame that has the focus, keys in the footer bold, not colored.
     """
     quiet = "ansi_bright_black"
     variables = {
         **BUILTIN_THEMES[base].variables,
-        "ggrust-frame": quiet,
-        "ggrust-frame-focus": focused,
+        "ggtui-frame": quiet,
+        "ggtui-frame-focus": focused,
         "border": focused,
         "border-blurred": quiet,
         "footer-background": "ansi_default",
@@ -122,11 +129,11 @@ def _theme(base: str, name: str, focused: str) -> Theme:
 
 # the workspace's looks, for a dark and a light terminal background
 THEMES: dict[str, Theme] = {
-    "dark": _theme("ansi-dark", "ggrust-dark", "ansi_white"),
-    "light": _theme("ansi-light", "ggrust-light", "ansi_black"),
+    "dark": _theme("ansi-dark", "ggtui-dark", "ansi_white"),
+    "light": _theme("ansi-light", "ggtui-light", "ansi_black"),
 }
 DEMO = """\
-print("ggrust workspace demo")
+print("ggtui demo")
 ggplot(mpg, aes("displ", "hwy", color="class")) + geom_point(size=3)
 ggplot(mpg, aes("class")) + geom_bar() + coord_flip()
 ggplot(economics, aes("date", "unemploy")) + geom_line() + ggtitle("Unemployment")
@@ -160,7 +167,7 @@ class Plot:
     stored : StoredPlot or None
         Its entry in the session store, when kept between sessions.
     origin : str or None
-        The script whose run made it (``ggrust run``), else None.
+        The script whose run made it (``ggtui run``), else None.
     script_run : int
         Which run of that script made it.
     restore : int or None
@@ -209,21 +216,21 @@ class Workspace(App[None]):
         (``session.data_folder()`` in the ``ggrust`` command); nothing is kept when
         None (as in tests).
     script : Path or None, default=None
-        A script to run in the console once the kernel is ready (``ggrust run``).
+        A script to run in the console once the kernel is ready (``ggtui run``).
     watch : bool, default=False
         Run ``script`` again whenever it is saved; its new plots replace those of
         its last run.
     """
 
-    TITLE = "ggrust workspace"
+    TITLE = "ggtui"
     CSS = """
     Screen { background: ansi_default; }
     #log, #script, #code, DataTable, HelpView, CompletionMenu {
         scrollbar-size-vertical: 1; scrollbar-size-horizontal: 1; }
-    .frame { border: round $ggrust-frame; border-title-color: $ggrust-frame;
-        border-subtitle-color: $ggrust-frame; background: ansi_default; }
-    .frame:focus-within { border: round $ggrust-frame-focus;
-        border-title-color: $ggrust-frame-focus; }
+    .frame { border: round $ggtui-frame; border-title-color: $ggtui-frame;
+        border-subtitle-color: $ggtui-frame; background: ansi_default; }
+    .frame:focus-within { border: round $ggtui-frame-focus;
+        border-title-color: $ggtui-frame-focus; }
     #main { height: 1fr; }
     #console { width: 1fr; }
     #console-frame { height: 1fr; }
@@ -241,8 +248,8 @@ class Workspace(App[None]):
     DataTable > .datatable--header, DataTable > .datatable--header-hover {
         background: ansi_default; color: ansi_default; text-style: bold; }
     DataTable > .datatable--header-cursor { background: ansi_default;
-        color: $ggrust-frame-focus; text-style: bold; }
-    #status { height: 1; padding: 0 1; color: $ggrust-frame; background: ansi_default; }
+        color: $ggtui-frame-focus; text-style: bold; }
+    #status { height: 1; padding: 0 1; color: $ggtui-frame; background: ansi_default; }
     Screen.zoomed #console { display: none; }
     """
     BINDINGS: ClassVar[list[BindingType]] = [
@@ -286,14 +293,14 @@ class Workspace(App[None]):
                 self.store_error = f"could not use {data} to keep the session: {error}"
             else:
                 self.kernel.environment = {
-                    "GGRUST_WORKSPACE_SPECS": str(self.store.plots_folder),
-                    "GGRUST_WORKSPACE_TOKEN": uuid.uuid4().hex[:12],
+                    "GGTUI_SPECS": str(self.store.plots_folder),
+                    "GGTUI_TOKEN": uuid.uuid4().hex[:12],
                 }
         # browse() pages: one folder per app, deleted on quit (the kernel is killed)
-        self.browse_folder = Path(tempfile.mkdtemp(prefix="ggrust-browse-"))
+        self.browse_folder = Path(tempfile.mkdtemp(prefix="ggtui-browse-"))
         self.kernel.environment = {
             **self.kernel.environment,
-            "GGRUST_WORKSPACE_BROWSE": str(self.browse_folder),
+            "GGTUI_BROWSE": str(self.browse_folder),
         }
         self.script_path = script.resolve() if script is not None else None
         self.script_watched = watch and script is not None
@@ -443,7 +450,7 @@ class Workspace(App[None]):
     # --- scripts -----------------------------------------------------------------
 
     def run_script(self) -> None:
-        """Run the script (``ggrust run``) in the console; a run still queued gets the new text."""
+        """Run the script (``ggtui run``) in the console; a run still queued gets the new text."""
         path = self.script_path
         if path is None:
             return
@@ -700,7 +707,7 @@ class Workspace(App[None]):
 
     def got_preview(self, header: protocol.Header, payload: bytes, generation: int) -> None:
         """Keep the half-block preview the kernel sent after a plot (no Kitty graphics)."""
-        from ggrust._workspace.half_blocks import half_block_text
+        from ggtui.half_blocks import half_block_text
 
         index = int(header["plot"])  # ty: ignore[invalid-argument-type]
         self.answered(generation, index)
@@ -757,7 +764,7 @@ class Workspace(App[None]):
             view.hide_hover()
             self.ask_tooltips(plot)
             return
-        from ggrust._workspace.worker import SCALE
+        from ggtui.worker import SCALE
 
         width, height = plot.width / SCALE, plot.height / SCALE
         tooltips = plot.hover[1].lookup(x * width, y * height)
@@ -901,7 +908,7 @@ class Workspace(App[None]):
             mark = "✗" if error else "✓"
             # the block's number and time, dim on the right (no rule: one console area)
             done = Text(
-                f"{self.blocks} {mark} {_duration(self.last_run)}",
+                f"{self.blocks} {mark} {duration(self.last_run)}",
                 style="dim red" if error else "dim green",
                 justify="right",
             )
@@ -1466,7 +1473,7 @@ class Workspace(App[None]):
 
     def action_help_word(self) -> None:
         """F1: the help page of the name under the editor's cursor."""
-        from ggrust._workspace.pane_pages import help_text
+        from ggtui.pane_pages import help_text
 
         row, column = self.editor.cursor_location
         word = word_at(self.editor.document.get_line(row), column)
@@ -1512,7 +1519,7 @@ class Workspace(App[None]):
         app_mb, kernel_mb = self.memory
         parts = [
             f"kernel {kernel_mb:.0f} MB · app {app_mb:.0f} MB",
-            f"last run {_duration(self.last_run)}",
+            f"last run {duration(self.last_run)}",
             f"render {self.last_render * 1000:.0f} ms",
             f"plots: {self.style}",
         ]
@@ -1644,11 +1651,9 @@ def script_argument(arguments: list[str]) -> tuple[Path, bool]:
     paths = [argument for argument in rest if argument != "--watch"]
     unknown = [argument for argument in paths if argument.startswith("-")]
     if unknown:
-        raise ScriptError(
-            f"unknown option {unknown[0]!r} for ggrust run; the one option is --watch"
-        )
+        raise ScriptError(f"unknown option {unknown[0]!r} for ggtui run; the one option is --watch")
     if len(paths) != 1:
-        raise ScriptError("ggrust run takes one script: ggrust run script.py [--watch]")
+        raise ScriptError("ggtui run takes one script: ggtui run script.py [--watch]")
     path = Path(paths[0]).expanduser()
     if not path.is_file():
         what = "a folder" if path.is_dir() else "missing"

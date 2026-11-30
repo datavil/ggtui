@@ -1,4 +1,4 @@
-"""Headless tests of the workspace app (``ggrust._workspace``) through Textual's pilot.
+"""Headless tests of the workspace app (``ggtui``) through Textual's pilot.
 
 Each scenario starts the app with a real kernel process, types through the pilot and
 waits for the kernel's messages. Pure helpers (editor rules, completion, the probe
@@ -8,6 +8,7 @@ parser, the image widget's cache) are tested directly.
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
 import time
 from collections.abc import Awaitable, Callable
@@ -20,10 +21,14 @@ pytest.importorskip("textual")
 if sys.platform == "win32":
     pytest.skip("the workspace needs a POSIX system", allow_module_level=True)
 
-from ggrust._workspace import app as app_module
-from ggrust._workspace.app import Workspace
-from ggrust._workspace.completion import candidates, parameter_lines, word_at
-from ggrust._workspace.editor import (
+from textual.pilot import Pilot
+from textual.widgets import DataTable, Static, TabbedContent
+from textual.widgets.text_area import Selection
+
+from ggtui import app as app_module
+from ggtui.app import Workspace
+from ggtui.completion import candidates, parameter_lines, word_at
+from ggtui.editor import (
     CodeEditor,
     CompletionMenu,
     History,
@@ -32,13 +37,10 @@ from ggrust._workspace.editor import (
     next_indent,
     wants_run,
 )
-from ggrust._workspace.kitty_image import DIACRITICS, KEPT_IN_TERMINAL, KittyImage
-from ggrust._workspace.script import next_statement_row, statement_at
-from ggrust._workspace.terminal import TerminalInfo, parse_probe
-from ggrust._workspace.views import DataView, HelpView, VariablesView
-from textual.pilot import Pilot
-from textual.widgets import DataTable, Static, TabbedContent
-from textual.widgets.text_area import Selection
+from ggtui.kitty_image import DIACRITICS, KEPT_IN_TERMINAL, KittyImage
+from ggtui.script import next_statement_row, statement_at
+from ggtui.terminal import TerminalInfo, parse_probe
+from ggtui.views import DataView, HelpView, VariablesView
 
 _PNG = b"\x89PNG\r\n\x1a\n"
 _POINTS = "ggplot(mpg, aes('displ', 'hwy')) + geom_point()"
@@ -544,8 +546,8 @@ def test_decode_png_undoes_every_filter_and_reads_rgb() -> None:
     import struct
     import zlib
 
-    from ggrust._workspace.errors import PreviewError
-    from ggrust._workspace.half_blocks import decode_png, half_block_text
+    from ggtui.errors import PreviewError
+    from ggtui.half_blocks import decode_png, half_block_text
 
     width, height = 5, 5
     rows = [
@@ -655,7 +657,7 @@ def test_kernel_that_dies_at_start_is_given_up_then_f5_retries() -> None:
             assert "kernel stopped" in str(app.query_one("#status", Static).render())
             await _type(app, pilot, "1 + 1")
             assert app.queue == []
-            app.kernel.command = [sys.executable, "-m", "ggrust._workspace.worker"]
+            app.kernel.command = [sys.executable, "-m", "ggtui.worker"]
             await pilot.press("f5")
             await _until(app.kernel.ready.is_set)
             assert not app.gave_up
@@ -665,20 +667,69 @@ def test_kernel_that_dies_at_start_is_given_up_then_f5_retries() -> None:
     asyncio.run(scenario())
 
 
-def test_cli_without_textual_falls_back_to_the_classic_workspace(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    from ggrust._workspace import cli as _cli
-    from ggrust._workspace.classic import viewer as _viewer
+def test_cli_help_version_and_unknown_arguments(capsys: pytest.CaptureFixture[str]) -> None:
+    from ggtui import __version__
+    from ggtui import cli as _cli
 
-    calls: list[list[str]] = []
-    monkeypatch.setattr(_viewer, "main", lambda arguments=None: calls.append(list(arguments or [])))
-    monkeypatch.setattr(_cli, "_has_textual", lambda: False)
-    _cli.main([])
-    assert calls == [[]]
-    assert "pip install 'ggrust[workspace]'" in capsys.readouterr().err
-    _cli.main(["--classic"])
-    assert calls == [[], []]
+    _cli.main(["--help"])
+    out = capsys.readouterr().out
+    assert f"ggtui {__version__}" in out and "ggtui run script.py [--watch]" in out
+    _cli.main(["--version"])
+    assert capsys.readouterr().out.strip() == f"ggtui {__version__}"
+    with pytest.raises(SystemExit) as raised:
+        _cli.main(["--classic"])
+    assert raised.value.code == 2
+    assert "unknown arguments '--classic'" in capsys.readouterr().err
+
+
+def test_cli_exits_with_a_message_on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    from ggtui import cli as _cli
+
+    monkeypatch.setattr(_cli.sys, "platform", "win32")
+    with pytest.raises(SystemExit) as raised:
+        _cli.main([])
+    assert "does not run on Windows" in str(raised.value.code)
+
+
+def test_dense_plots_render_without_hover(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Above ``MAX_HOVER_ROWS`` data rows the kernel renders a plain PNG, no tooltips."""
+    import socket
+
+    import polars as pl
+    from ggrust import aes, geom_point, gggrid, ggplot
+
+    from ggtui import worker as worker_module
+
+    frame = pl.DataFrame({"x": [1.0, 2.0, 3.0], "y": [3.0, 1.0, 2.0]})
+    plot = ggplot(frame, aes("x", "y")) + geom_point()
+    assert worker_module.data_rows(plot) == 3
+    layered = plot + geom_point(data={"x": [1, 2], "y": [2, 1]})
+    assert worker_module.data_rows(layered) == 5
+    assert worker_module.data_rows(gggrid([plot, plot])) == 3  # one frame, counted once
+    lazy = ggplot(frame.lazy(), aes("x", "y")) + geom_point()
+    assert worker_module.data_rows(lazy) == 3
+    left, right = socket.socketpair()
+    try:
+        kernel = worker_module._Worker(left)
+        sent: list[tuple[dict[str, object], bytes]] = []
+        monkeypatch.setattr(
+            kernel, "send", lambda header, payload=b"": sent.append((header, payload))
+        )
+        kernel.plots = [plot]
+        kernel.size = (600, 400)
+        kernel.render(0)
+        png = sent[-1][1]
+        assert json.loads(kernel.tooltips[(0, 600, 400, kernel.style)])["layers"]
+        monkeypatch.setattr(worker_module, "MAX_HOVER_ROWS", 2)
+        kernel.size = (600, 401)
+        kernel.render(0)
+        dense_png = sent[-1][1]
+        assert dense_png.startswith(b"\x89PNG")
+        assert dense_png[16:20] == png[16:20]  # same width: the same pane
+        assert kernel.tooltips[(0, 600, 401, kernel.style)] == worker_module.NO_TOOLTIPS
+    finally:
+        left.close()
+        right.close()
 
 
 def test_editor_is_highlighted_as_python() -> None:
@@ -695,7 +746,8 @@ def test_editor_is_highlighted_as_python() -> None:
 def test_describe_and_user_names_skip_the_starting_names() -> None:
     import polars as pl
     from ggrust import geom_point, ggplot
-    from ggrust._workspace.variables import describe, user_names
+
+    from ggtui.variables import describe, user_names
 
     namespace: dict[str, object] = {"ggplot": ggplot, "mpg": 1, "_private": 2}
     baseline = dict(namespace)
@@ -719,8 +771,9 @@ def test_describe_and_user_names_skip_the_starting_names() -> None:
 
 def test_completion_sees_kernel_names_and_their_attributes() -> None:
     import polars as pl
-    from ggrust._workspace.completion import kernel_namespace
-    from ggrust._workspace.variables import describe
+
+    from ggtui.completion import kernel_namespace
+    from ggtui.variables import describe
 
     namespace = kernel_namespace(
         [describe("cars", pl.DataFrame({"a": [1]}), []), describe("fit", lambda x: x, [])]
@@ -783,8 +836,9 @@ def test_variables_tab_lists_names_and_opens_them() -> None:
 
 def test_quick_plot_code_checks_column_types() -> None:
     import polars as pl
-    from ggrust._workspace.errors import QuickPlotError
-    from ggrust._workspace.quick_plots import quick_plot_code
+
+    from ggtui.errors import QuickPlotError
+    from ggtui.quick_plots import quick_plot_code
 
     frame = pl.DataFrame(
         {"hwy": [1.5, 2.0], "class": ["a", "b"], "year": [1999, 2008], "it's": [1, 2]}
@@ -850,7 +904,7 @@ def test_quick_plots_from_the_data_tab_run_their_code() -> None:
 
 
 def test_session_store_bounds_and_survives_junk(tmp_path: Path) -> None:
-    from ggrust._workspace import session
+    from ggtui import session
 
     store = session.SessionStore(tmp_path)
     store.save_history([f"x = {n}" for n in range(session.MAX_HISTORY + 5)] + ["y" * 30_000])
@@ -893,7 +947,7 @@ def test_history_and_plots_survive_a_restart(tmp_path: Path) -> None:
     assert not list((tmp_path / "plots").glob("*.png"))
 
 
-# --- W2: ggrust run --watch ------------------------------------------------------------
+# --- W2: ggtui run --watch ------------------------------------------------------------
 
 
 def test_watched_script_runs_again_on_save_and_replaces_its_plots(tmp_path: Path) -> None:
@@ -920,7 +974,7 @@ def test_watched_script_runs_again_on_save_and_replaces_its_plots(tmp_path: Path
 
 
 def test_run_arguments_are_checked(tmp_path: Path) -> None:
-    from ggrust._workspace.errors import ScriptError
+    from ggtui.errors import ScriptError
 
     script = tmp_path / "s.py"
     script.write_text("x = 1\n")
@@ -961,7 +1015,7 @@ def test_echo_shows_the_code_without_a_prompt_and_folds_long_lines() -> None:
 
 
 def test_describe_never_raises_and_skips_sorting_sets() -> None:
-    from ggrust._workspace.variables import describe
+    from ggtui.variables import describe
 
     class Odd:
         pass
@@ -986,8 +1040,8 @@ def test_describe_never_raises_and_skips_sorting_sets() -> None:
 def test_completion_fixes_for_kernel_names() -> None:
     import pathlib
 
-    from ggrust._workspace.completion import kernel_namespace
-    from ggrust._workspace.variables import describe
+    from ggtui.completion import kernel_namespace
+    from ggtui.variables import describe
 
     class Mine:
         pass
@@ -1007,8 +1061,9 @@ def test_completion_fixes_for_kernel_names() -> None:
 
 def test_quick_plot_refuses_a_frame_named_like_ggrust() -> None:
     import polars as pl
-    from ggrust._workspace.errors import QuickPlotError
-    from ggrust._workspace.quick_plots import quick_plot_code
+
+    from ggtui.errors import QuickPlotError
+    from ggtui.quick_plots import quick_plot_code
 
     with pytest.raises(QuickPlotError, match="hides ggrust's aes"):
         quick_plot_code("aes", pl.DataFrame({"a": ["x"]}), "bar", "a")
@@ -1017,7 +1072,7 @@ def test_quick_plot_refuses_a_frame_named_like_ggrust() -> None:
 def test_session_index_with_junk_fields_is_skipped(tmp_path: Path) -> None:
     import json
 
-    from ggrust._workspace import session
+    from ggtui import session
 
     store = session.SessionStore(tmp_path)
     (store.plots_folder / "a.png").write_bytes(_PNG)
@@ -1052,7 +1107,7 @@ def test_show_takes_a_series_and_interrupt_keeps_a_watched_save(tmp_path: Path) 
 
 
 def test_script_tracebacks_keep_frames_of_modules_beside_it(tmp_path: Path) -> None:
-    from ggrust._workspace.worker import _traceback
+    from ggtui.worker import _traceback
 
     (tmp_path / "helper.py").write_text("def f():\n    return 1 / 0\n")
     script = tmp_path / "main.py"
@@ -1183,8 +1238,8 @@ def _log_text(app: Workspace) -> str:
 def test_hover_index_finds_points_bars_and_lines_like_the_runtime() -> None:
     import json
 
-    from ggrust._workspace.errors import HoverError
-    from ggrust._workspace.hover import HoverIndex
+    from ggtui.errors import HoverError
+    from ggtui.hover import HoverIndex
 
     def column(values: list[str], label: str | None = None) -> dict[str, object]:
         distinct = sorted(set(values))
@@ -1275,7 +1330,7 @@ def test_hover_over_a_plot_shows_its_tooltip_and_respects_none() -> None:
         index = plot.hover[1]
         layer = index.layers[0]
         # hover the middle point ('bee') through a real mouse move, at its cell
-        from ggrust._workspace.worker import SCALE
+        from ggtui.worker import SCALE
 
         width, height = plot.width / SCALE, plot.height / SCALE
         column = layer.x[1] / width * image.columns
@@ -1309,7 +1364,7 @@ def test_write_script_keeps_links_modes_and_line_endings(tmp_path: Path) -> None
     import os
     import stat
 
-    from ggrust._workspace.script import newline_of, read_script, write_script
+    from ggtui.script import newline_of, read_script, write_script
 
     real = tmp_path / "real.py"
     real.write_text("a = 1\n")
@@ -1334,8 +1389,8 @@ def test_decode_png_refuses_a_short_header() -> None:
     import struct
     import zlib
 
-    from ggrust._workspace.errors import PreviewError
-    from ggrust._workspace.half_blocks import decode_png
+    from ggtui.errors import PreviewError
+    from ggtui.half_blocks import decode_png
 
     body = b"\x00\x00\x01"
     chunk = struct.pack(">I", len(body)) + b"IHDR" + body + struct.pack(">I", zlib.crc32(body))
@@ -1427,8 +1482,9 @@ def test_preview_of_a_plot_nothing_can_redraw_says_so() -> None:
 
 def test_the_look_follows_the_terminal_and_frames_every_region() -> None:
     """ANSI theme per terminal background, framed regions with titles, words that act."""
-    from ggrust._workspace.app import THEMES
     from rich.markup import escape
+
+    from ggtui.app import THEMES
 
     async def scenario(app: Workspace, pilot: Pilot[None]) -> None:
         assert app.theme == THEMES["light"].name and app.current_theme.ansi
@@ -1450,7 +1506,7 @@ def test_the_look_follows_the_terminal_and_frames_every_region() -> None:
 
 def test_a_dark_terminal_gets_the_dark_ansi_theme() -> None:
     """A dark terminal gets the dark theme; the input has its own frame, grows and shrinks."""
-    from ggrust._workspace.app import THEMES
+    from ggtui.app import THEMES
 
     async def scenario(app: Workspace, pilot: Pilot[None]) -> None:
         assert app.theme == THEMES["dark"].name

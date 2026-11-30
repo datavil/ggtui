@@ -169,7 +169,7 @@ def _frame_summary(value: object) -> str:
     try:
         if kind == "LazyFrame":
             return "lazy (its query has not run)"
-        shape = value.shape  # ty: ignore[unresolved-attribute]
+        shape = value.shape  # ty: ignore[missing-attribute]
         if kind == "Series":
             return f"{shape[0]:,} values"
         return f"{shape[0]:,} rows x {shape[1]:,} columns"
