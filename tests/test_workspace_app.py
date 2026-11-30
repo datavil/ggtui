@@ -413,12 +413,17 @@ def test_show_puts_a_frame_in_the_data_tab() -> None:
         table = view.query_one("#table", DataTable)
         assert table.row_count == 3
         labels = [column.label.plain for column in table.columns.values()]
-        assert labels == ["name\nstr · 1 null", "value\nf64 · 1 null"]
+        assert labels == ["name\nstr", "value\nf64"]  # no null counts
         assert table.get_row_at(1) == ["null", "2.0"]
-        # The two-line headers (name, then type) draw no lines: an underline would run
+        # The headers (name, then type) are not underlined: an underline would run
         # under both lines and the cell's padding.
         for component in ("header", "header-cursor", "header-hover"):
             assert not table.get_component_rich_style(f"datatable--{component}").underline
+        # Instead a rule under the header, across the table, as polars prints one.
+        await pilot.pause()
+        rule = table.render_line(table.header_height - 1).text
+        assert set(rule) == {"─"} and len(rule) == min(table.virtual_size.width, table.size.width)
+        assert "name" in table.render_line(0).text and "─" not in table.render_line(1).text
         title = str(view.query_one("#data-title", Static).render())
         assert "frame" in title and "3 rows x 2 columns" in title
         done = await _run_block(app, pilot, "show(pl.LazyFrame({'x': range(20_000)}), name='big')")
@@ -449,6 +454,27 @@ def test_resize_and_zoom_re_render_at_the_new_size() -> None:
         assert not app.zoomed
 
     _run(scenario, size=(120, 40))
+
+
+def test_arrow_keys_switch_plots_while_the_plots_pane_has_focus() -> None:
+    async def scenario(app: Workspace, pilot: Pilot[None]) -> None:
+        code = "\n".join(
+            f"ggplot(mpg, aes('displ', 'hwy')) + geom_point(size={n})" for n in range(3)
+        )
+        await _run_block(app, pilot, code)
+        assert app.current == 2
+        await pilot.press("left")  # the input has focus: the arrow moves its cursor
+        assert app.current == 2
+        await pilot.click("#plot-area")
+        assert app.focused is app.plot_view
+        await pilot.press("left", "left", "left")
+        assert app.current == 0  # stops at the first
+        await pilot.press("right")
+        assert app.current == 1
+        await pilot.press("escape")
+        assert app.focused is app.editor
+
+    _run(scenario)
 
 
 def test_history_flavor_save_and_png_cap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -18,6 +18,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING, ClassVar
 
+from rich.segment import Segment
+from rich.style import Style
 from rich.text import Text
 from textual import events
 from textual.app import ComposeResult
@@ -25,6 +27,7 @@ from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.geometry import Size
 from textual.message import Message
+from textual.strip import Strip
 from textual.widgets import DataTable, Static
 
 from ggtui.hover import Tooltip
@@ -53,6 +56,13 @@ class PlotView(Vertical):
     PlotView #hover { background: $surface; border: round $foreground; padding: 0 1; }
     PlotView #hover-x, PlotView #hover-y { background: #3d3d3d; color: white; padding: 0 1; }
     """
+
+    can_focus = True
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("left", "app.previous", "◀ Plot", show=False),
+        Binding("right", "app.next", "Plot ▶", show=False),
+        Binding("escape", "app.focus('code')", "Back to the input", show=False),
+    ]
 
     class Resized(Message):
         """The plot area changed size."""
@@ -310,8 +320,8 @@ def _marker_style(color: str | None) -> str | None:
     return None
 
 
-def column_label(name: str, dtype: object, nulls: int) -> Text:
-    """Return a two-line column header: the name, then the type and null count.
+def column_label(name: str, dtype: object) -> Text:
+    """Return a two-line column header: the name, then the type.
 
     Parameters
     ----------
@@ -319,8 +329,6 @@ def column_label(name: str, dtype: object, nulls: int) -> Text:
         The column's name.
     dtype : polars.DataType
         Its type.
-    nulls : int
-        Its null count.
 
     Returns
     -------
@@ -328,9 +336,25 @@ def column_label(name: str, dtype: object, nulls: int) -> Text:
         The header.
     """
     label = Text(name, style="bold")
-    detail = _dtype_name(dtype) + (f" · {nulls:,} null" if nulls else "")
-    label.append("\n" + detail, style="dim" if not nulls else "yellow")
+    label.append("\n" + _dtype_name(dtype), style="dim")
     return label
+
+
+class RuledDataTable(DataTable[str]):
+    """A data table with a rule under its header, as polars prints one.
+
+    The header's last line is drawn as a rule in the frames' color, across the table's
+    width (or the view's, when the table is wider).
+    """
+
+    RULE_STYLE: ClassVar[Style] = Style(color="bright_black")
+
+    def render_line(self, y: int) -> Strip:
+        """Return line ``y``: the rule on the header's last line, else the table's line."""
+        if self.show_header and self.header_height > 1 and y == self.header_height - 1:
+            width = max(0, min(self.virtual_size.width - round(self.scroll_x), self.size.width))
+            return Strip([Segment("─" * width, self.RULE_STYLE)], width)
+        return super().render_line(y)
 
 
 class DataView(Vertical):
@@ -392,8 +416,8 @@ class DataView(Vertical):
     def compose(self) -> ComposeResult:
         """Make the title, the table and the keys line."""
         yield Static("No table yet: show(frame) puts a data frame here.", id="data-title")
-        table: DataTable[str] = DataTable(id="table", zebra_stripes=True, cursor_type="column")
-        table.header_height = 2
+        table = RuledDataTable(id="table", zebra_stripes=True, cursor_type="column")
+        table.header_height = 3  # name, type, rule
         yield table
         yield Static(self._KEYS_TEXT, id="data-keys")
 
@@ -443,7 +467,6 @@ class DataView(Vertical):
         title: str,
         frame: pl.DataFrame,
         rows: int,
-        nulls: list[int],
         variable: str | None = None,
     ) -> None:
         """Show ``frame``.
@@ -456,8 +479,6 @@ class DataView(Vertical):
             The rows to show.
         rows : int
             The row count of the whole frame.
-        nulls : list of int
-            Each column's null count.
         variable : str or None, default=None
             Its name in the console, for quick plots; None when it has none.
         """
@@ -466,8 +487,7 @@ class DataView(Vertical):
         table = self.query_one("#table", DataTable)
         table.clear(columns=True)
         for index, (name, dtype) in enumerate(frame.schema.items()):
-            count = nulls[index] if index < len(nulls) else 0
-            table.add_column(column_label(name, dtype, count), key=str(index))
+            table.add_column(column_label(name, dtype), key=str(index))
         table.add_rows([_format_value(value) for value in row] for row in frame.iter_rows())
         shown = f", first {frame.height:,} shown" if frame.height < rows else ""
         self.query_one("#data-title", Static).update(

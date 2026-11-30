@@ -233,6 +233,8 @@ class Workspace(App[None]):
     .frame:focus-within { border: round $ggtui-frame-focus;
         border-title-color: $ggtui-frame-focus; }
     #main { height: 1fr; }
+    PlotView:focus #plot-area { border: round $ggtui-frame-focus;
+        border-title-color: $ggtui-frame-focus; }
     #console { width: 1fr; }
     #console-frame { height: 1fr; }
     #log { height: 1fr; overflow-x: hidden; background: ansi_default; }
@@ -927,10 +929,9 @@ class Workspace(App[None]):
         frame = pl.read_ipc(io.BytesIO(payload))
         title = str(header.get("title", "data"))
         rows = int(header.get("rows", frame.height))  # ty: ignore[invalid-argument-type]
-        nulls = [int(count) for count in header.get("nulls", [])]  # ty: ignore[not-iterable]
         variable = header.get("variable")
         variable = variable if isinstance(variable, str) else None
-        self.query_one("#data", DataView).show(title, frame, rows, nulls, variable)
+        self.query_one("#data", DataView).show(title, frame, rows, variable)
         self.show_tab("data-tab")
         self.log_view.write(Text(f"↳ {title} in the Data tab: {rows:,} rows", style="dim"))
 

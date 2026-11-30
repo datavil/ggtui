@@ -129,8 +129,8 @@ shows the others beside it, both at half the tab's width: F2/F3 change the right
 one, new plots appear on the right. F7 again shows one plot. Needs Kitty graphics.
 
 **Data** shows `show(frame)` as a scrollable table: the frame's name, its row and
-column count, and each column's type and null count in the header (in yellow when
-it has nulls). Up to 10,000 rows are shown; a LazyFrame collects only those.
+column count, and each column's name and type in the header, ruled off from the
+rows. Up to 10,000 rows are shown; a LazyFrame collects only those.
 
 In the table, the cursor picks a column. Quick plots write their ggrust code into
 the console and run it, so you see the grammar (and ↑ brings the code back to
@@ -176,6 +176,7 @@ over 5 MB or not in UTF-8 are not opened (`ScriptError` in the console).
 |---|---|
 | F1 | Help on the name under the cursor. |
 | F2 / F3 | Previous / next plot. |
+| ← / → | Previous / next plot, while the Plots tab has focus (click it, or Tab to it); Esc goes back to the input. |
 | F4 | Zoom: the tabs take the whole screen (the plot is drawn again at that size); F4 again gives the console back. |
 | F5 | Restart the kernel. |
 | F6 | Next plot look: dark, light, none. |
