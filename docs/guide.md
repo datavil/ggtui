@@ -94,6 +94,7 @@ They exist only in the workspace console; `from ggrust import *` does not add th
 | `style(name)` | How plots with no flavor of their own look: `"dark"`, `"light"` or `"none"`. |
 | `clear()` | Empty the plot history. |
 | `edit(path)` | Open a script in the Script editor above the console (a new file is written on the first Ctrl-S). |
+| `%pip install x` | Install packages into the kernel's Python (`!pip` works too). It runs `uv pip` for that interpreter, or `python -m pip` when uv is not on the PATH. A new package imports right away; a new version of one already imported needs a kernel restart (F5). |
 | `browse()` | Open the plot on screen in the web browser, interactive (tooltips, zoom), at the tab's size. Over SSH, where no browser opens, it prints the page's path. |
 
 `input()` cannot read in the console (the kernel has no stdin) and raises

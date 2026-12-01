@@ -61,6 +61,7 @@ from typing import TYPE_CHECKING, Literal
 
 from ggtui import protocol
 from ggtui.errors import WorkspaceError
+from ggtui.pip_command import PIP_FUNCTION, rewrite_pip_lines, run_pip
 from ggtui.style import plot_title, styled
 from ggtui.text import dedent_block
 from ggtui.variables import Variable, describe, user_names
@@ -382,7 +383,7 @@ class _Worker:
         sys.stderr = _Stream(self, "stderr")
         try:
             self.running = True  # from here on, so Ctrl-C while parsing counts too
-            source = code if filename else dedent_block(code)
+            source = code if filename else rewrite_pip_lines(dedent_block(code))
             if filename:
                 folder = os.path.dirname(os.path.abspath(filename))
                 if folder not in sys.path:
@@ -443,6 +444,7 @@ class _Worker:
         signal.signal(signal.SIGINT, self.interrupt)
         self.namespace[_SHOW] = self.show_value
         exec("from ggrust import *\nfrom ggrust.data import *", self.namespace)
+        self.namespace[PIP_FUNCTION] = run_pip  # what ``%pip`` lines call
         self.namespace.update(Commands(self).names())
         self.baseline = dict(self.namespace)
         self.send({"kind": "ready", "pid": os.getpid()})

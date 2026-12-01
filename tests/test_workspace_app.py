@@ -1721,3 +1721,32 @@ def test_footer_keys_keep_their_order_whatever_has_focus() -> None:
         assert shown.index("ctrl+r") > shown.index("ctrl+q")
 
     _run(scenario)
+
+
+def test_pip_lines_become_calls_and_others_stay() -> None:
+    from ggtui.pip_command import PipCommandError, pip_command, rewrite_pip_lines
+
+    source = "x = 1\n%pip install rich 'polars>=1'\nif x:\n    !pip3 list\nprint('!pip')"
+    assert rewrite_pip_lines(source).split("\n") == [
+        "x = 1",
+        "_ggtui_pip(\"install rich 'polars>=1'\")",
+        "if x:",
+        "    _ggtui_pip('list')",
+        "print('!pip')",
+    ]
+    command = pip_command("install rich", "/bin/uv")
+    assert command == ["/bin/uv", "pip", "install", "--python", sys.executable, "rich"]
+    assert pip_command("install rich", None)[1:] == ["-m", "pip", "install", "rich"]
+    for bad in ("", "install 'rich"):
+        with pytest.raises(PipCommandError, match="%pip"):
+            pip_command(bad, None)
+
+
+def test_pip_line_runs_in_the_console() -> None:
+    async def scenario(app: Workspace, pilot: Pilot[None]) -> None:
+        done = await _run_block(app, pilot, "%pip list")
+        assert done["error"] is None
+        assert "polars" in _log_text(app).lower()  # the kernel's packages are listed
+        assert "_ggtui_pip" not in [item["name"] for item in app.variables]
+
+    _run(scenario)
