@@ -1333,7 +1333,12 @@ class Workspace(App[None]):
         plot.seen = self._seen
         alive = plot.generation == self.kernel.generation
         if plot.png is None and plot.stored is not None and self.store is not None:
-            plot.png = self.store.png(plot.stored)  # dropped from memory, kept on disk
+            # dropped from memory, kept on disk: the store has its first PNG, so take that
+            # PNG's size and look too (a re-render for the pane's is asked if they differ)
+            stored = plot.stored
+            plot.png = self.store.png(stored)
+            if plot.png is not None:
+                plot.width, plot.height, plot.style = stored.width, stored.height, stored.style
         renderable = alive or plot.spec_file is not None
         if plot.png is None:
             if image is not None:

@@ -1106,6 +1106,31 @@ def test_history_and_plots_survive_a_restart(tmp_path: Path) -> None:
     assert not list((tmp_path / "plots").glob("*.png"))
 
 
+def test_a_png_read_back_from_the_store_keeps_its_own_look(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # the store keeps a plot's first PNG; one dropped from memory and read back is in
+    # that PNG's look and size, so it is re-rendered when the pane's look moved on
+    monkeypatch.setattr(app_module, "KEPT_PNGS", 1)
+
+    async def scenario(app: Workspace, pilot: Pilot[None]) -> None:
+        await _run_block(app, pilot, f"{_POINTS}\n{_POINTS} + geom_bar() + coord_flip()")
+        assert app.style == "light" and len(app.plots) == 2
+        second = app.plots[1]
+        assert app.store is not None and second.stored is not None
+        first_png = app.store.png(second.stored)
+        await pilot.press("f6", "f6")  # light, none, dark
+        assert app.style == "dark"
+        await _until(lambda: second.style == "dark" and second.png != first_png)
+        await pilot.press("f2")
+        await _until(lambda: app.plots[0].style == "dark" and second.png is None)
+        await pilot.press("f3")
+        await _until(lambda: second.png is not None and second.png != first_png, timeout=10)
+        assert second.style == "dark"
+
+    _run(scenario, terminal=TerminalInfo(kitty=True, style="light"), data=tmp_path)
+
+
 # --- W2: ggtui run --watch ------------------------------------------------------------
 
 
