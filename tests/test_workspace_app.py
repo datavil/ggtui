@@ -1012,10 +1012,12 @@ def test_any_theme_from_the_command_palette_keeps_the_app_up() -> None:
             assert app.is_running and app.theme == theme
             assert app.get_css_variables()["ggtui-frame"]
         await _run_block(app, pilot, "1 + 1")  # and it still runs code
-        await pilot.press("f10")  # F10 (also in the footer) opens the theme picker
-        await pilot.pause()
-        assert type(app.screen).__name__ == "CommandPalette"
-        await pilot.press("escape")
+        for key in ("ctrl+t", "f10", "ctrl+shift+p"):  # theme picker (twice), palette
+            await pilot.press(key)
+            await pilot.pause()
+            assert type(app.screen).__name__ == "CommandPalette", key
+            await pilot.press("escape")
+            await pilot.pause()
 
     _run(scenario)
 
@@ -1693,5 +1695,29 @@ def test_a_dark_terminal_gets_the_dark_ansi_theme() -> None:
         await _until(lambda: not editor.text)
         await pilot.pause()
         assert editor.size.height == 3  # and shrinks back to three
+
+    _run(scenario)
+
+
+def test_footer_keys_keep_their_order_whatever_has_focus() -> None:
+    from textual.widgets._footer import FooterKey
+
+    def keys(app: Workspace) -> list[str]:
+        return [key.key for key in app.query(FooterKey)]
+
+    async def scenario(app: Workspace, pilot: Pilot[None]) -> None:
+        await _run_block(app, pilot, "show(mpg)")
+        orders = []
+        for target in ("#code", "#data", "#plot-area"):
+            app.query_one(target).focus()
+            await pilot.pause()
+            app_keys = [key for key in keys(app) if key.startswith("f")]
+            orders.append(app_keys)
+        assert orders[0] == orders[1] == orders[2]
+        assert orders[0] == sorted(orders[0], key=lambda key: int(key[1:]))
+        app.query_one("#code").focus()  # the input adds its own Ctrl-R after the app's keys
+        await pilot.pause()
+        shown = keys(app)
+        assert shown.index("ctrl+r") > shown.index("ctrl+q")
 
     _run(scenario)

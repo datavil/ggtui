@@ -179,14 +179,14 @@ over 5 MB or not in UTF-8 are not opened (`ScriptError` in the console).
 | F2 / F3 | Previous / next plot. |
 | ← / → | Previous / next plot, while the Plots tab has focus (click it, or Tab to it); Esc goes back to the input. |
 | Option+← / → | Previous / next tab (plots, data, help, variables), from anywhere. |
-| F10 | Pick a theme for the app (the frames and text; F6 sets the plot look). |
+| Ctrl-T (or F10) | Pick a theme for the app (the frames and text; F6 sets the plot look). |
 | F4 | Zoom: the tabs take the whole screen (the plot is drawn again at that size); F4 again gives the console back. |
 | F5 | Restart the kernel. |
 | F6 | Next plot look: dark, light, none. |
 | F7 | Compare: pin the plot on screen beside the others; again to stop. |
 | F8 | Move between the script editor and the console. |
 | Ctrl-S | Save the plot on screen as `ggrust-plot-<n>.png` (runs `save(...)` in the console); in the script editor, save the script. |
-| Ctrl-P | Command palette, with the same actions. |
+| Ctrl-P (or Ctrl-Shift-P) | Command palette, with the same actions, plus Clear plots. |
 | Ctrl-Q | Quit. |
 
 ## The kernel

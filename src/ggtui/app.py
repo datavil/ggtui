@@ -45,6 +45,7 @@ from textual.containers import Horizontal, Vertical
 from textual.css.query import NoMatches
 from textual.screen import Screen
 from textual.theme import BUILTIN_THEMES, Theme
+from textual.widget import Widget
 from textual.widgets import (
     Footer,
     Input,
@@ -229,6 +230,32 @@ class Plot:
     title: str = ""
 
 
+class StableFooter(Footer):
+    """Textual's footer with its keys in one fixed order, whatever has focus.
+
+    Textual lists the focused widget's keys first, so the app's keys (F1 to F10)
+    move whenever focus moves. Here the app's keys come first in the order of
+    ``Workspace.BINDINGS``, then the focused widget's own, then the palette key.
+    """
+
+    def compose(self) -> ComposeResult:
+        """Yield Textual's footer keys, sorted into the app's order."""
+        order = {
+            binding.key: rank
+            for rank, binding in enumerate(Workspace.BINDINGS)
+            if isinstance(binding, Binding)
+        }
+        keys = list(super().compose())
+        last = len(order)
+
+        def rank(widget: Widget) -> int:
+            if widget.has_class("-command-palette"):
+                return last + 1
+            return order.get(getattr(widget, "key", ""), last)
+
+        yield from sorted(keys, key=rank)
+
+
 class Workspace(App[None]):
     """The workspace app.
 
@@ -293,7 +320,9 @@ class Workspace(App[None]):
         Binding("f6", "flavor", "Flavor", priority=True),
         Binding("f7", "compare", "Compare", priority=True),
         Binding("f8", "switch_editor", "Script/console", priority=True),
-        Binding("f10", "change_theme", "Theme", priority=True),
+        Binding("ctrl+t", "change_theme", "Theme", priority=True),
+        Binding("f10", "change_theme", "Theme", show=False, priority=True),
+        Binding("ctrl+shift+p", "command_palette", "Palette", show=False, priority=True),
         Binding("ctrl+s", "save", "Save plot", priority=True),
         Binding("ctrl+l", "clear_log", "Clear log", show=False),
         Binding("ctrl+q", "quit", "Quit", priority=True),
@@ -413,7 +442,7 @@ class Workspace(App[None]):
                     yield HelpView(id="help", classes="frame")
                 with TabPane("variables", id="variables-tab"):
                     yield VariablesView(id="variables-view", classes="frame")
-        yield Footer()
+        yield StableFooter()
 
     @property
     def log_view(self) -> RichLog:
@@ -578,6 +607,9 @@ class Workspace(App[None]):
                 "Open in browser", "The plot on screen, interactive: browse()", self.action_browse
             ),
             SystemCommand("Clear log", "Empty the console's output", self.action_clear_log),
+            SystemCommand(
+                "Clear plots", "Empty the plot history: clear()", lambda: self.run_code("clear()")
+            ),
         ]
         return commands
 

@@ -54,8 +54,10 @@ class PlotView(Vertical):
     PlotView { layers: base hover; }
     PlotView .hover { layer: hover; position: absolute; display: none; width: auto;
         height: auto; max-width: 60; }
-    PlotView #hover { background: $surface; border: round $foreground; padding: 0 1; }
-    PlotView #hover-x, PlotView #hover-y { background: #3d3d3d; color: white; padding: 0 1; }
+    PlotView #hover { background: ansi_default; color: ansi_default;
+        border: round $ggtui-frame; padding: 0 1; }
+    PlotView #hover-x, PlotView #hover-y { background: ansi_default; color: ansi_default;
+        text-style: reverse; padding: 0 1; }
     """
 
     can_focus = True
@@ -261,8 +263,10 @@ class PlotView(Vertical):
 
 
 def tooltip_text(tooltips: list[Tooltip]) -> Text | None:
-    """Return the general tooltips' text: a marker bar, a bold title and label/value lines.
+    """Return the general tooltips' text: a colored dot, a bold title, quiet labels.
 
+    Each hit starts with a dot in its color (when it has one) on its first row; the
+    rows under it line up after the dot. Labels are dim so the values stand out.
     Several hits (stacked bars, lines along x) are separated by a blank line.
 
     Parameters
@@ -284,7 +288,7 @@ def tooltip_text(tooltips: list[Tooltip]) -> Text | None:
         width = max((len(label) for label in labels), default=0)
         for line in tooltip.lines:
             if line.label:
-                rows.append(Text.assemble((line.label.ljust(width), "bold"), "  ", line.value))
+                rows.append(Text.assemble((line.label.ljust(width), "dim"), "  ", line.value))
             else:
                 rows.append(Text(line.value))
         rows.extend(Text(value) for value in tooltip.side)
@@ -296,7 +300,7 @@ def tooltip_text(tooltips: list[Tooltip]) -> Text | None:
             if number:
                 block.append("\n")
             if marker is not None:
-                block.append("▌ ", style=marker)
+                block.append("● " if number == 0 else "  ", style=marker)
             block.append_text(row)
         blocks.append(block)
     if not blocks:
