@@ -179,6 +179,7 @@ over 5 MB or not in UTF-8 are not opened (`ScriptError` in the console).
 | F2 / F3 | Previous / next plot. |
 | ← / → | Previous / next plot, while the Plots tab has focus (click it, or Tab to it); Esc goes back to the input. |
 | Option+← / → | Previous / next tab (plots, data, help, variables), from anywhere. |
+| F10 | Pick a theme for the app (the frames and text; F6 sets the plot look). |
 | F4 | Zoom: the tabs take the whole screen (the plot is drawn again at that size); F4 again gives the console back. |
 | F5 | Restart the kernel. |
 | F6 | Next plot look: dark, light, none. |

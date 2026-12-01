@@ -1004,6 +1004,49 @@ def test_option_arrows_cycle_the_tabs_from_anywhere() -> None:
     _run(scenario)
 
 
+def test_any_theme_from_the_command_palette_keeps_the_app_up() -> None:
+    async def scenario(app: Workspace, pilot: Pilot[None]) -> None:
+        for theme in ("nord", "textual-light", "ansi-dark", "ggtui"):
+            app.theme = theme  # what Ctrl+P, "Change theme" does
+            await pilot.pause()
+            assert app.is_running and app.theme == theme
+            assert app.get_css_variables()["ggtui-frame"]
+        await _run_block(app, pilot, "1 + 1")  # and it still runs code
+        await pilot.press("f10")  # F10 (also in the footer) opens the theme picker
+        await pilot.pause()
+        assert type(app.screen).__name__ == "CommandPalette"
+        await pilot.press("escape")
+
+    _run(scenario)
+
+
+def test_plots_follow_a_dark_or_light_theme() -> None:
+    async def scenario(app: Workspace, pilot: Pilot[None]) -> None:
+        app.set_style("light")
+        app.theme = "nord"  # a dark theme from Ctrl+P
+        await pilot.pause()
+        assert app.style == "dark"
+        app.theme = "textual-light"
+        await pilot.pause()
+        assert app.style == "light"
+
+    _run(scenario)
+
+
+def test_image_cells_carry_the_pane_background() -> None:
+    async def scenario(app: Workspace, pilot: Pilot[None]) -> None:
+        await _run_block(app, pilot, _POINTS)
+        image = app.plot_view.image
+        await _until(lambda: image.image_id is not None)
+        app.theme = "nord"  # Textual paints the panes; transparent pixels must show that
+        await pilot.pause()
+        for row in (0, image.size.height - 1):
+            segments = list(image.render_line(row))
+            assert segments and all(s.style and s.style.bgcolor for s in segments)
+
+    _run(scenario, terminal=TerminalInfo(kitty=True, style="light"))
+
+
 def test_cursors_are_bold_with_no_colored_band() -> None:
     async def scenario(app: Workspace, pilot: Pilot[None]) -> None:
         await _run_block(app, pilot, "show(mpg)")
@@ -1612,10 +1655,11 @@ def test_the_look_follows_the_terminal_and_frames_every_region() -> None:
     """ANSI theme per terminal background, framed regions with titles, words that act."""
     from rich.markup import escape
 
-    from ggtui.app import THEMES
-
     async def scenario(app: Workspace, pilot: Pilot[None]) -> None:
-        assert app.theme == THEMES["light"].name and app.current_theme.ansi
+        assert app.theme == "ggtui" and app.current_theme.ansi and not app.current_theme.dark
+        assert sorted(name for name in app.available_themes if name.startswith("ggtui")) == [
+            "ggtui"
+        ]  # one ggtui theme in the picker
         for name in ("#console-frame", "#plot-area", "#data", "#help", "#variables-view"):
             assert app.query_one(name).has_class("frame"), name
         assert str(app.query_one("#console-frame").border_title) == "console"
@@ -1634,10 +1678,9 @@ def test_the_look_follows_the_terminal_and_frames_every_region() -> None:
 
 def test_a_dark_terminal_gets_the_dark_ansi_theme() -> None:
     """A dark terminal gets the dark theme; the input has its own frame, grows and shrinks."""
-    from ggtui.app import THEMES
 
     async def scenario(app: Workspace, pilot: Pilot[None]) -> None:
-        assert app.theme == THEMES["dark"].name
+        assert app.theme == "ggtui" and app.current_theme.dark
         editor = app.editor
         assert not app.query("#prompt") and editor.has_class("frame")  # its own compartment
         assert "Enter runs" in str(editor.border_subtitle)

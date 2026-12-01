@@ -13,7 +13,7 @@ completion sees them. With a data folder, the input history and the plot list
 (PNGs, plus pickled specs so a new kernel can re-render them) survive a restart
 (``session.SessionStore``). ``ggtui run script.py [--watch]`` runs a script in the
 console, again on every save. The look follows the terminal's
-own colors (``THEMES``, Textual's ANSI themes with quiet keys and scrollbars), every
+own colors (the ``ggtui`` theme, Textual's ANSI theme with quiet keys and scrollbars), every
 region in a thin dim rounded frame with its title in the top edge. This module does
 not run user code itself.
 """
@@ -105,7 +105,7 @@ def _theme(base: str, name: str, focused: str) -> Theme:
     for the frame that has the focus, keys in the footer bold, not colored, and
     cursors as bold text with no colored band.
     """
-    quiet = "ansi_bright_black"
+    quiet = FRAME_COLORS["ggtui-frame"]
     variables = {
         **BUILTIN_THEMES[base].variables,
         "ggtui-frame": quiet,
@@ -137,11 +137,29 @@ def _theme(base: str, name: str, focused: str) -> Theme:
     return replace(BUILTIN_THEMES[base], name=name, variables=variables)
 
 
-# the workspace's looks, for a dark and a light terminal background
-THEMES: dict[str, Theme] = {
-    "dark": _theme("ansi-dark", "ggtui-dark", "ansi_white"),
-    "light": _theme("ansi-light", "ggtui-light", "ansi_black"),
-}
+THEME_NAME = "ggtui"
+# ggtui's frame colors, for any theme: quiet frames, the focused one in the text color
+FRAME_COLORS = {"ggtui-frame": "ansi_bright_black", "ggtui-frame-focus": "ansi_default"}
+
+
+def ggtui_theme(style: Style) -> Theme:
+    """Return the one ``ggtui`` theme: the terminal's own colors, light or dark.
+
+    Parameters
+    ----------
+    style : {"dark", "light", "none"}
+        The terminal's background as detected at start ("light", or dark otherwise);
+        it picks Textual's ANSI base for the input's cursor and selection colors.
+
+    Returns
+    -------
+    Theme
+        The theme, named ``ggtui``.
+    """
+    base = "ansi-light" if style == "light" else "ansi-dark"
+    return _theme(base, THEME_NAME, FRAME_COLORS["ggtui-frame-focus"])
+
+
 DEMO = """\
 print("ggtui demo")
 ggplot(mpg, aes("displ", "hwy", color="class")) + geom_point(size=3)
@@ -275,6 +293,7 @@ class Workspace(App[None]):
         Binding("f6", "flavor", "Flavor", priority=True),
         Binding("f7", "compare", "Compare", priority=True),
         Binding("f8", "switch_editor", "Script/console", priority=True),
+        Binding("f10", "change_theme", "Theme", priority=True),
         Binding("ctrl+s", "save", "Save plot", priority=True),
         Binding("ctrl+l", "clear_log", "Clear log", show=False),
         Binding("ctrl+q", "quit", "Quit", priority=True),
@@ -295,9 +314,8 @@ class Workspace(App[None]):
         self.terminal = terminal or TerminalInfo(kitty=False, style="dark")
         self.demo = demo
         self.style: Style = self.terminal.style
-        for theme in THEMES.values():
-            self.register_theme(theme)
-        self.theme = THEMES["light" if self.terminal.style == "light" else "dark"].name
+        self.register_theme(ggtui_theme(self.terminal.style))
+        self.theme = THEME_NAME
         self.kernel = Kernel(self.handle, self.kernel_exited)
         self.store: SessionStore | None = None
         self.store_error: str | None = None
@@ -356,6 +374,25 @@ class Workspace(App[None]):
 
     # --- layout ------------------------------------------------------------------
 
+    def get_css_variables(self) -> dict[str, str]:
+        """Return the theme's CSS variables, with ggtui's frame colors in every theme.
+
+        A theme picked from the command palette (Ctrl+P, "Change theme") is one of
+        Textual's, which lacks ``$ggtui-frame`` and ``$ggtui-frame-focus``; without
+        them the stylesheet fails and the app exits. ggtui's own are used instead.
+        """
+        variables = super().get_css_variables()
+        for name, value in FRAME_COLORS.items():
+            variables.setdefault(name, value)
+        return variables
+
+    def theme_changed(self, theme: Theme) -> None:
+        """Draw plots in the new theme's look: dark plots for a dark theme, light otherwise.
+
+        F6 still picks another look afterwards.
+        """
+        self.set_style("dark" if theme.dark else "light")
+
     def compose(self) -> ComposeResult:
         """Make the status line over the console, the tabs and the footer."""
         with Horizontal(id="main"):
@@ -402,6 +439,7 @@ class Workspace(App[None]):
         """Start the kernel and the status line."""
         self.query_one("#console-frame").border_title = "console"
         self.editor.border_title = "input"
+        self.theme_changed_signal.subscribe(self, self.theme_changed)
         self.editor.border_subtitle = "Enter runs · Tab completes · ↑ history · Ctrl-R search"
         for name, title in (("#data", "data"), ("#help", "help"), ("#variables-view", "variables")):
             self.query_one(name).border_title = title

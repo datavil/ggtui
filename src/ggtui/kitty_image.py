@@ -242,9 +242,12 @@ class KittyImage(Widget):
             The row's cells.
         """
         width = self.size.width
+        # the pane's background under every cell: the image's transparent pixels and
+        # the cells beside it show it, not the terminal's own (a theme may paint one)
+        ground = Style(bgcolor=self.rich_style.bgcolor)
         if self.image_id is None or y >= len(self._lines):
-            return Strip.blank(width)
-        style = Style(color=f"#{self.image_id:06x}")
+            return Strip.blank(width, ground)
+        style = ground + Style(color=f"#{self.image_id:06x}")
         shown = min(self.columns, width)
         text = self._lines[y][: shown * 3]
-        return Strip([Segment(text, style), Segment(" " * (width - shown))], width)
+        return Strip([Segment(text, style), Segment(" " * (width - shown), ground)], width)
