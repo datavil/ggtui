@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `%pip install x` (or `!pip install x`) in the console installs packages into the
+  kernel's Python, with `uv pip` (or `python -m pip` when uv is not on the PATH).
+- ←/→ switch plots while the Plots tab has focus; Option+←/→ switch tabs from anywhere.
+- Space marks columns in the Data tab for quick plots: the first two marks are x and
+  y, a third is the color of a scatter plot.
+- Ctrl+T (or F10) opens the theme picker; Ctrl+Shift+P opens the command palette, as
+  Ctrl+P does; the palette has "Clear plots".
+
+### Changed
+
+- One `ggtui` theme in the terminal's own colors replaces ggtui-dark and ggtui-light;
+  the focused frame is drawn in the terminal's text color.
+- Changing the theme switches the plot look to dark or light (F6 still overrides).
+- The status line sits at the top of the console, level with the Plots frame; the
+  input is taller and has no placeholder text.
+- Cursors are bold with no colored band; data headers have a rule between the column
+  name and its type; null counts are gone.
+- Tooltips sit on the pane's background in a quiet frame, with one colored dot per
+  hit and dim labels; axis tooltips follow the terminal's colors.
+- The footer keeps its keys in one order whatever has focus.
+
+### Fixed
+
+- Picking one of Textual's themes from the palette no longer crashes the app.
+- Under a Textual theme, transparent plots show the pane's background instead of the
+  terminal's (no white strips beside the plot).
+- Switching plots fast no longer shows a plot in the wrong look (a PNG read back from
+  the session store keeps its own size and look).
+
 ## 0.5.0 (unreleased)
 
 First release as its own package. Until now the workspace lived in ggrust's
