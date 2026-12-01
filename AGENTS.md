@@ -27,20 +27,26 @@ tooltips), Data, Help and Variables tabs, and a script editor. Pure Python.
 src/ggtui/     app (Textual app), editor, completion, views (tabs), kitty_image,
                half_blocks, terminal (probe), kernel (app side) and worker (the
                kernel process), protocol, hover, session, script, variables,
-               quick_plots, pane_pages, style, text, errors, cli (the command)
+               quick_plots, pane_pages, style, text, errors, pip_command
+               (%pip lines), cli (the command)
 tests/         pytest, including Textual pilot tests and the hover parity test
 docs/guide.md  the user guide
 notes/         plans, indexed in notes/README.md
 memory/        lessons learned, indexed in memory/README.md
 ```
 
-The kernel (`worker.py`) runs in its own process and must not import Textual.
+The kernel (`worker.py`) runs in its own process and must not import Textual. It runs
+plain Python, not IPython: the only non-Python lines it accepts are `%pip` / `!pip`,
+which `pip_command.py` rewrites into a call before the block runs.
 
 ## Golden rules
 
 1. **Test everything before handing over, not just smoke tests.** Run `make check`,
    start `ggtui` (a pty is fine headless) and look at what it draws. Textual's pilot
-   and `app.save_screenshot()` let you see layouts without a terminal.
+   and `app.save_screenshot()` let you see layouts without a terminal (the SVG turns
+   into a PNG you can read with headless Chrome: `--headless=new --screenshot`).
+   **Never open a terminal window for the user** (`open -na Ghostty ...` makes
+   duplicate windows): give them the command to run, such as `uv run ggtui --demo`.
 2. **Be surgical.** Do exactly what was asked. If you must touch anything outside
    it, ask the user first.
 3. **Simple beats clever.** Small modules, one concept each, no hidden global state.
@@ -52,7 +58,33 @@ The kernel (`worker.py`) runs in its own process and must not import Textual.
    did not start. Fix what it confirms, surgically, and re-verify.
 6. **Record critical lessons** as a file in `memory/` with a line in its index.
 7. **Commit only when the user says so.** Run `make format` and `make check` first;
-   tests pass at every commit.
+   tests pass at every commit. Commit on `main` and push when asked. A change to a
+   key, command or behavior updates `README.md` (its keys line) and the tables in
+   `docs/guide.md` in the same commit; a user-visible change gets a line in
+   `CHANGELOG.md` under the next version.
+8. **Releases are the user's call.** Pushing a `v*` tag publishes to PyPI (trusted
+   publishing, `.github/workflows/release.yml`); bump `pyproject.toml` and the
+   changelog first, and tag only on the user's word.
+
+## Look and keys
+
+- **The terminal's own colors.** Panes use `ansi_default` backgrounds and the one
+  `ggtui` theme (`ggtui_theme` in `app.py`), built on Textual's ANSI theme for the
+  terminal's light or dark background. Frames use `$ggtui-frame` and
+  `$ggtui-frame-focus`; `get_css_variables` gives them to every theme, so a theme
+  picked from the palette (Ctrl+T) works. A new custom CSS variable goes there too,
+  or picking a Textual theme crashes the app.
+- **Plots stay transparent.** Never fill a plot with a color to match the pane.
+  Instead, every cell the app draws carries its widget's background (see
+  `KittyImage.render_line`), so transparent pixels show the pane under any theme. A
+  theme change also switches the plot look (dark or light; F6 overrides).
+- **A plot's PNG carries its size and look.** Whenever `plot.png` is replaced, set
+  `width`, `height` and `style` with it, or the app shows a PNG in the wrong look and
+  never re-renders it.
+- **Keys.** App-wide keys live in `Workspace.BINDINGS` with `priority=True`; that
+  order is the footer's order (`StableFooter`), whatever has focus. Cmd shortcuts
+  never reach a terminal app (the terminal takes them); Ctrl+Shift keys work where
+  the terminal speaks the Kitty keyboard protocol, as Ghostty does.
 
 ## Naming and style
 
