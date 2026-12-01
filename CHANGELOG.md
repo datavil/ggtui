@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-01)
 
 ### Added
 
@@ -33,7 +33,7 @@
 - Switching plots fast no longer shows a plot in the wrong look (a PNG read back from
   the session store keeps its own size and look).
 
-## 0.5.0 (unreleased)
+## 0.5.0 (2026-11-30)
 
 First release as its own package. Until now the workspace lived in ggrust's
 `prototype/terminal-graphics` branch as the `ggrust` command (workspace 0.4.0); its

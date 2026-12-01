@@ -15,4 +15,4 @@ pages), ``errors`` and ``cli`` (the ``ggtui`` command). The command is the
 interface; module contents may change in any 0.x release.
 """
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
