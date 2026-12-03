@@ -41,9 +41,12 @@ dev = [
     "numpy>=2.4",
     "pytest>=8",
     "ruff>=0.15",
-    "ty>=0.0.43",
+    "ty>=1.0",
 ]
 
+
+[tool.ty.src]
+include = ["src"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/ggtui"]

@@ -1310,7 +1310,7 @@ def test_script_tracebacks_keep_frames_of_modules_beside_it(tmp_path: Path) -> N
     script = tmp_path / "main.py"
     sys.path.insert(0, str(tmp_path))
     try:
-        import helper  # ty: ignore[unresolved-import]
+        import helper  # ty: ignore[import-not-found]
 
         code = compile("helper.f()\n", str(script), "exec")
         try:
