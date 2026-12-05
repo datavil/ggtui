@@ -18,5 +18,12 @@ Assets and generator are in `final/` (`cd final && python3 build.py`).
 
 ## Palette
 
-ink `#1c1b19` / `#f7f5f0`, paper `#f7f5f0` / `#161513`, blue `#2485f1` / `#3e95fe`,
-orange `#e4572e` / `#f26b43` (light / dark). The wordmark is custom monoline strokes.
+ink `#1c1b19` / `#f7f5f0`, paper `#f7f5f0` / `#161513`, blue `#0161bd` / `#047df1`,
+orange `#ef6505` / `#ff772f` (light / dark). The wordmark is custom monoline strokes.
+
+Palette update (December 2026): orange and blue moved to the "p4 vivid cobalt" pair. The
+old pair (`#e4572e` / `#2485f1` light, `#f26b43` / `#3e95fe` dark) had identical luminance
+and hues 142 degrees apart in OKLCH, so neither color led. p4 keeps orange near hue 45 at
+full chroma and makes blue clearly darker (OKLCH lightness 0.67 vs 0.50 on light pages).
+The colors were swapped by hex code and the PNGs recolored pixel by pixel; the study is in
+datavil.github.io `design/palette/`.
