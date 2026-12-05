@@ -1,3 +1,4 @@
+from pathlib import Path
 STYLE = ("<style>.ink{fill:#1c1b19}.line{stroke:#1c1b19}.paper{fill:#f7f5f0}.knock{stroke:#f7f5f0}.py{fill:#0161bd}.accent{fill:#ef6505}"
          "@media (prefers-color-scheme: dark){.ink{fill:#f7f5f0}.line{stroke:#f7f5f0}.paper{fill:#161513}.knock{stroke:#161513}"
          ".py{fill:#047df1}.accent{fill:#ff772f}}</style>")
@@ -14,14 +15,9 @@ MARK = (rect(6, 14, 108, 92, "ink", 18)
         + "".join(rect(57 + i * 16, BASE - (BASE - TOP) * share, 12, (BASE - TOP) * share, name, 2.5)
                   for i, (share, name) in enumerate(((0.4, "paper"), (0.68, "py"), (1.0, "accent")))))
 
-# monoline lowercase, same construction as the framex and cellestial wordmarks
-def g(x):
-    return f"M{x+34} 45H{x+20}Q{x} 45 {x} 63Q{x} 81 {x+20} 81H{x+34}M{x+34} 40V94Q{x+34} 108 {x+18} 108H{x+5}"
-LETTERS = (g(8) + g(61)
-           + "M125 24V72Q125 85 140 85M114 45H142"          # t
-           + "M157 40V70Q157 85 174 85Q191 85 191 70M191 40V90"  # u
-           + "M213 40V90M213 20V31")                          # i
-WORD = f'<path class="line" d="{LETTERS}" fill="none" stroke-width="11" stroke-linejoin="round"/>'
+# wordmarks: Space Grotesk, weight 600, tracking -0.03em (the datavil.org wordmark),
+# baked to paths by bake.py on the old grid: baseline y=90, x-height 40..90
+WORD = Path("wordmark-ggtui.svgfrag").read_text().strip()
 
 def write(name, box, body):
     for suffix, colors in THEMES.items():
@@ -36,7 +32,7 @@ def write(name, box, body):
 
 write("ggtui-mark", "6 14 108 92", MARK)
 write("ggtui-favicon", "6 6 108 108", MARK)
-write("ggtui-logo", "0 0 345 120", f'<g>{MARK}</g><g transform="translate(135 5) scale(0.86)">{WORD}</g>')
+write("ggtui-logo", "0 0 358 120", f'<g>{MARK}</g><g transform="translate(142 5) scale(0.86)">{WORD}</g>')
 
 sheet = '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"><rect width="1000" height="500" fill="#f7f5f0"/><rect y="500" width="1000" height="500" fill="#161513"/>'
 for y, theme in ((0, "-light"), (500, "-dark")):

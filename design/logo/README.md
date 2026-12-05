@@ -19,7 +19,9 @@ Assets and generator are in `final/` (`cd final && python3 build.py`).
 ## Palette
 
 ink `#1c1b19` / `#f7f5f0`, paper `#f7f5f0` / `#161513`, blue `#0161bd` / `#047df1`,
-orange `#ef6505` / `#ff772f` (light / dark). The wordmark is custom monoline strokes.
+orange `#ef6505` / `#ff772f` (light / dark). The wordmark is Space Grotesk 600 with
+-0.03em tracking (the datavil.org setting), baked to a path by `final/bake.py`; it was
+custom monoline strokes until December 2026.
 
 Palette update (December 2026): orange and blue moved to the "p4 vivid cobalt" pair. The
 old pair (`#e4572e` / `#2485f1` light, `#f26b43` / `#3e95fe` dark) had identical luminance
