@@ -1,5 +1,10 @@
 # ggtui
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/datavil/ggtui/main/design/logo/final/ggtui-logo-dark.svg">
+  <img alt="ggtui logo" src="https://raw.githubusercontent.com/datavil/ggtui/main/design/logo/final/ggtui-logo-light.svg" width="360">
+</picture>
+
 A terminal workspace for [ggrust](https://github.com/datavil/ggrust) plots, in the
 spirit of RStudio: a Python console on the left, and Plots, Data, Help and Variables
 tabs on the right, in one full-screen app in your terminal. Every plot you type is
