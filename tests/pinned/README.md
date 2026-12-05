@@ -1,6 +1,6 @@
 # Pinned copy of ggrust's HTML runtime
 
-`ggrust.js` is `js/ggrust.js` from ggrust (ggrust 1.2.0, tag `v1.2.0`; the file last
+`ggrust.js` is `js/ggrust.js` from ggrust (ggrust 1.3.0, tag `v1.3.0`; the file last
 changed in `04fddb2`). ggtui's
 `hover.py` is a Python copy of its `lookup`, and `tests/test_workspace_hover_parity.py`
 runs both on the same payloads.

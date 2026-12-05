@@ -4,6 +4,8 @@
 
 ### Changed
 
+- ggtui accepts any ggrust 1.x from 1.2 on, not only 1.2.x, so new ggrust releases
+  (such as 1.3 with the `dusk` palettes) install without a new ggtui.
 - After `%pip install` or `uninstall`, the console says to restart the kernel (F5):
   libraries already loaded (such as polars, for a newly installed pandas) may not
   see the change.
