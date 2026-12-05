@@ -18,6 +18,11 @@ import sys
 PIP_FUNCTION = "_ggtui_pip"
 """The name ``run_pip`` has in the kernel's namespace (hidden from the variables view)."""
 
+RESTART_HINT = (
+    "now restart the kernel (F5, clears variables): loaded libraries may miss this change"
+)
+"""Printed after an install or uninstall."""
+
 # a whole line ``%pip ...`` or ``!pip ...`` (also ``pip3``), kept indentation
 _PIP_LINE = re.compile(r"^(?P<indent>[ \t]*)[%!]pip3?(?:[ \t]+(?P<arguments>.*?))?[ \t]*$")
 
@@ -90,8 +95,9 @@ def pip_command(arguments: str, uv: str | None) -> list[str]:
 def run_pip(arguments: str) -> None:
     """Run ``pip <arguments>`` for the kernel's Python and print what it says.
 
-    New packages can be imported right away; a package that was already imported
-    keeps its old version until the kernel restarts (F5).
+    New packages can be imported right away, but libraries that are already loaded
+    may not see the change until the kernel restarts (F5): polars, for one, looks
+    for pandas only when it is first imported. An install or uninstall says so.
 
     Parameters
     ----------
@@ -118,4 +124,4 @@ def run_pip(arguments: str) -> None:
         raise PipCommandError(f"%pip {arguments} failed (exit {result.returncode}){hint}")
     importlib.invalidate_caches()
     if shlex.split(arguments)[0] in ("install", "uninstall"):
-        print("restart the kernel (F5) to use a new version of a package already imported")
+        print(RESTART_HINT)

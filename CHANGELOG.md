@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.1 (2026-12-06)
+
+### Changed
+
+- After `%pip install` or `uninstall`, the console says to restart the kernel (F5):
+  libraries already loaded (such as polars, for a newly installed pandas) may not
+  see the change.
+
 ## 0.6.0 (2026-12-01)
 
 ### Added

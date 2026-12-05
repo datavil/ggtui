@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import subprocess
 import sys
 import time
 from collections.abc import Awaitable, Callable
@@ -1765,6 +1766,25 @@ def test_pip_lines_become_calls_and_others_stay() -> None:
     for bad in ("", "install 'rich"):
         with pytest.raises(PipCommandError, match="%pip"):
             pip_command(bad, None)
+
+
+@pytest.mark.parametrize(
+    ("arguments", "hinted"), [("install rich", True), ("uninstall rich", True), ("list", False)]
+)
+def test_pip_install_says_to_restart(
+    arguments: str,
+    hinted: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from ggtui import pip_command
+
+    def succeed(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(pip_command.subprocess, "run", succeed)
+    pip_command.run_pip(arguments)
+    assert (pip_command.RESTART_HINT in capsys.readouterr().out) is hinted
 
 
 def test_pip_line_runs_in_the_console() -> None:
