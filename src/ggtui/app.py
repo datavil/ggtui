@@ -65,6 +65,7 @@ from ggtui.completion import (
     lookup,
     word_at,
 )
+from ggtui.divider import PaneDivider
 from ggtui.editor import CodeEditor, CompletionMenu, HistorySearch
 from ggtui.errors import (
     HoverError,
@@ -88,6 +89,9 @@ KEPT_PNGS = 12  # plots whose PNG the app keeps in memory
 STARTS_BEFORE_GIVING_UP = 3  # kernel starts in a row that die before ``ready``
 _RESIZE_PAUSE = 0.12  # seconds without resize events before re-rendering
 _WATCH_EVERY = 0.25  # seconds between looks at a watched script
+_EVEN_SHARE = 50  # the console's share of the width at first start, in percent
+MIN_CONSOLE_SHARE = 20  # the narrowest the console gets, in percent of the width
+MAX_CONSOLE_SHARE = 80  # the widest the console gets, in percent of the width
 _STYLES: tuple[Style, ...] = ("dark", "light", "none")
 # behind a preview's transparent pixels, per look (the pane's dark and light grounds)
 _BACKGROUNDS: dict[str, tuple[int, int, int]] = {
@@ -308,7 +312,7 @@ class Workspace(App[None]):
     DataTable > .datatable--header-cursor { background: ansi_default;
         color: $ggtui-frame-focus; text-style: bold; }
     #status { height: 1; padding: 0 1; color: $ggtui-frame; background: ansi_default; }
-    Screen.zoomed #console { display: none; }
+    Screen.zoomed #console, Screen.zoomed #divider { display: none; }
     """
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("ctrl+c", "interrupt", "Interrupt", priority=True),
@@ -328,6 +332,8 @@ class Workspace(App[None]):
         Binding("ctrl+q", "quit", "Quit", priority=True),
         Binding("alt+left", "cycle_tab(-1)", "◀ Tab", show=False, priority=True),
         Binding("alt+right", "cycle_tab(1)", "Tab ▶", show=False, priority=True),
+        Binding("alt+shift+left", "grow_console(-5)", "Narrow console", show=False, priority=True),
+        Binding("alt+shift+right", "grow_console(5)", "Widen console", show=False, priority=True),
     ]
 
     def __init__(
@@ -384,6 +390,7 @@ class Workspace(App[None]):
         self.failed_starts = 0
         self.gave_up = False
         self.zoomed = False
+        self.console_share = _EVEN_SHARE  # the console's share of the width, in percent
         self.memory = (0.0, 0.0)
         self.quitting = False
         self.unsaved_warned = False  # Ctrl-W or Ctrl-Q once more drops a script's changes
@@ -433,6 +440,7 @@ class Workspace(App[None]):
                     yield CompletionMenu(id="menu")
                     yield HistorySearch(id="search")
                 yield CodeEditor(id="code", classes="frame")
+            yield PaneDivider(id="divider")
             with TabbedContent(id="side", initial="plots-tab"):
                 with TabPane("plots", id="plots-tab"):
                     yield PlotView(id="plots")
@@ -496,6 +504,9 @@ class Workspace(App[None]):
             self.write_error(self.store_error)
         if self.store is None:
             return
+        share = self.store.load_console_share()
+        if share is not None:
+            self.set_console_share(share, keep=False)
         self.editor.run_history.load(self.store.load_history())
         for stored in self.store.load_plots():
             self.plots.append(
@@ -1501,6 +1512,40 @@ class Workspace(App[None]):
         if not self.zoomed:
             self.editor.focus()
         self.update_status()
+
+    # --- split -------------------------------------------------------------------
+
+    def set_console_share(self, share: int, *, keep: bool = True) -> None:
+        """Give the console ``share`` percent of the width and the tabs the rest.
+
+        Parameters
+        ----------
+        share : int
+            The console's share in percent, bounded to ``MIN_CONSOLE_SHARE`` to
+            ``MAX_CONSOLE_SHARE``.
+        keep : bool, default=True
+            Write it to the session store, for the next start.
+        """
+        share = min(max(share, MIN_CONSOLE_SHARE), MAX_CONSOLE_SHARE)
+        self.console_share = share
+        self.query_one("#console").styles.width = f"{share}fr"
+        self.query_one("#side").styles.width = f"{100 - share}fr"
+        if keep and self.store is not None:
+            with contextlib.suppress(OSError):
+                self.store.save_console_share(share)
+
+    def action_grow_console(self, step: int) -> None:
+        """Alt+Shift+Left/Right: move the divider ``step`` percent of the width."""
+        self.set_console_share(self.console_share + step)
+
+    @on(PaneDivider.Dragged)
+    def divider_dragged(self, message: PaneDivider.Dragged) -> None:
+        """Follow the mouse with the divider; keep the split once the button goes up."""
+        main = self.query_one("#main").region
+        panes = main.width - 1  # the columns left to the console and the tabs
+        if panes > 0:
+            share = round((message.screen_x - main.x) / panes * 100)
+            self.set_console_share(share, keep=message.released)
 
     def action_compare(self) -> None:
         """F7: pin the plot on screen on the left, to compare others with it; again to stop."""

@@ -50,8 +50,8 @@ work with them. Without `--watch`, the script runs once.
 
 ### Your session is kept
 
-The input history and the plot list survive quitting: the next `ggtui` starts with
-the last session's history (↑, Ctrl-R) and plots (F2/F3). Kept plots are drawn again
+The input history, the plot list and the split between the panes survive quitting:
+the next `ggtui` starts with the last session's history (↑, Ctrl-R) and plots (F2/F3). Kept plots are drawn again
 at the tab's size by the new kernel, and `last()` works on them once they are shown.
 Up to 1,000 history entries and 50 plots (200 MB) are kept, the oldest dropped first,
 in `~/Library/Application Support/ggtui` on macOS and
@@ -180,6 +180,7 @@ over 5 MB or not in UTF-8 are not opened (`ScriptError` in the console).
 | F2 / F3 | Previous / next plot. |
 | ← / → | Previous / next plot, while the Plots tab has focus (click it, or Tab to it); Esc goes back to the input. |
 | Option+← / → | Previous / next tab (plots, data, help, variables), from anywhere. |
+| Option+Shift+← / → | Narrow / widen the console by 5% of the width (the tabs take the rest), between 20% and 80%. Dragging the column between the panes with the mouse does the same. The split is kept for the next start. |
 | Ctrl-T (or F10) | Pick a theme for the app (the frames and text; F6 sets the plot look). |
 | F4 | Zoom: the tabs take the whole screen (the plot is drawn again at that size); F4 again gives the console back. |
 | F5 | Restart the kernel. |

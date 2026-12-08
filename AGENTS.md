@@ -25,7 +25,7 @@ tooltips), Data, Help and Variables tabs, and a script editor. Pure Python.
 
 ```
 src/ggtui/     app (Textual app), editor, completion, views (tabs), kitty_image,
-               half_blocks, terminal (probe), kernel (app side) and worker (the
+               divider (the pane divider), half_blocks, terminal (probe), kernel (app side) and worker (the
                kernel process), protocol, hover, session, script, variables,
                quick_plots, pane_pages, style, text, errors, pip_command
                (%pip lines), cli (the command)

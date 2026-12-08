@@ -458,6 +458,63 @@ def test_resize_and_zoom_re_render_at_the_new_size() -> None:
     _run(scenario, size=(120, 40))
 
 
+def test_split_moves_with_keys_and_the_divider_and_is_kept(tmp_path: Path) -> None:
+    async def first(app: Workspace, pilot: Pilot[None]) -> None:
+        await _run_block(app, pilot, _POINTS)
+        console, side = app.query_one("#console"), app.query_one("#side")
+        even = console.region.width
+        assert abs(console.region.width - side.region.width) <= 1
+        before = app.plots[0].width
+        await pilot.press("alt+shift+right")
+        await pilot.pause()
+        assert app.console_share == 55 and console.region.width > even
+        # the narrower plot pane re-renders the plot at its new size
+        await _until(lambda: app.plots[0].width < before)
+        assert (app.plots[0].width, app.plots[0].height) == app.pane_pixels()
+        for _ in range(10):
+            await pilot.press("alt+shift+right")
+        assert app.console_share == app_module.MAX_CONSOLE_SHARE
+        for _ in range(20):
+            await pilot.press("alt+shift+left")
+        assert app.console_share == app_module.MIN_CONSOLE_SHARE
+        # a click on the divider without moving changes nothing
+        divider = app.query_one("#divider")
+        await pilot.pause()
+        row = divider.region.y + 5
+        for _ in range(3):
+            await pilot.click(offset=(divider.region.x, row))
+        await pilot.pause()
+        assert app.console_share == app_module.MIN_CONSOLE_SHARE
+        # drag the divider to three quarters of the width
+        await pilot.mouse_down(offset=(divider.region.x, row))
+        await pilot.hover(offset=(89, row))
+        await pilot.pause()
+        assert app.console_share == 75 and divider.has_class("held")
+        await pilot.mouse_up(offset=(89, row))
+        await pilot.pause()
+        assert not divider.has_class("held")
+        assert json.loads((tmp_path / "layout.json").read_text()) == {"console_share": 75}
+        await pilot.press("f4")
+        await pilot.pause()
+        assert not divider.display or divider.region.width == 0
+
+    async def second(app: Workspace, pilot: Pilot[None]) -> None:
+        await pilot.pause()
+        assert app.console_share == 75
+        assert app.query_one("#console").region.width > app.query_one("#side").region.width
+
+    _run(first, size=(120, 40), data=tmp_path)
+    _run(second, size=(120, 40), data=tmp_path)
+    (tmp_path / "layout.json").write_text('{"console_share": 500}')
+    _run(lambda app, pilot: _assert_share(app, pilot, 80), data=tmp_path)
+
+
+async def _assert_share(app: Workspace, pilot: Pilot[None], share: int) -> None:
+    """Assert the console's share of the width once the app is up."""
+    await pilot.pause()
+    assert app.console_share == share
+
+
 def test_arrow_keys_switch_plots_while_the_plots_pane_has_focus() -> None:
     async def scenario(app: Workspace, pilot: Pilot[None]) -> None:
         code = "\n".join(

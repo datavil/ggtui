@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- The console and the tabs can be resized: Option+Shift+←/→ moves the split by 5%,
+  or drag the column between them with the mouse. The split is kept for the next start.
+
 ## 0.6.1 (2026-12-06)
 
 ### Changed

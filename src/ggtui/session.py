@@ -1,4 +1,4 @@
-"""What survives a restart of the workspace: the input history and the plot list.
+"""What survives a restart of the workspace: the input history, the plot list and the split.
 
 ``SessionStore`` keeps, under a per-user data folder (``data_folder``):
 
@@ -6,7 +6,8 @@
   ``MAX_BLOCK_CHARACTERS`` long);
 - ``plots/index.json`` and, per plot, its PNG and (when the kernel could pickle it)
   its spec, so a new kernel can re-render it at the pane's size; at most
-  ``MAX_PLOTS`` plots and ``MAX_PLOT_BYTES`` bytes, the oldest dropped first.
+  ``MAX_PLOTS`` plots and ``MAX_PLOT_BYTES`` bytes, the oldest dropped first;
+- ``layout.json``: the console's share of the width, in percent.
 
 Files are written whole and renamed into place, so a crash never leaves half a file;
 a file that cannot be read is treated as empty. Two workspaces open at once share
@@ -134,6 +135,32 @@ class SessionStore:
         """
         kept = [entry for entry in entries if len(entry) <= MAX_BLOCK_CHARACTERS]
         _write_json(self.folder / "history.json", kept[-MAX_HISTORY:])
+
+    # --- layout ------------------------------------------------------------------
+
+    def load_console_share(self) -> int | None:
+        """Return the kept console share of the width in percent, or None when there is none.
+
+        Returns
+        -------
+        int or None
+            The share as written; the caller bounds it.
+        """
+        data = _read_json(self.folder / "layout.json")
+        if not isinstance(data, dict):
+            return None
+        share = data.get("console_share")
+        return share if isinstance(share, int) and not isinstance(share, bool) else None
+
+    def save_console_share(self, share: int) -> None:
+        """Keep the console's share of the width.
+
+        Parameters
+        ----------
+        share : int
+            The share in percent.
+        """
+        _write_json(self.folder / "layout.json", {"console_share": share})
 
     # --- plots -------------------------------------------------------------------
 
