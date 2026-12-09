@@ -23,6 +23,13 @@ plot (the one on screen), which the kernel remembers.
   (a pickle this kernel's app keeps in its session directory), keeps it and renders
   it, answered by ``plot`` or ``render_error``, both with ``restore`` echoed.
 
+matplotlib (and so seaborn) figures are plots too (see ``figures``): after every
+block the kernel sends the figures it made or drew on, and ``plt.show()``,
+``show(fig)`` or a figure as a top-level expression send them at once. They are
+re-drawn at the pane's size and look like ggrust plots, without hover tooltips.
+So are plotnine and lets-plot plots (see ``library_plots``): as a top-level
+expression, with ``show(p)`` or with their own ``p.show()``.
+
 A request may also carry ``preview`` (``[columns, rows]``, for a terminal without
 Kitty graphics): every ``plot`` message is then followed by ``preview`` (``plot``,
 ``columns``, ``rows``, ``style``) with a tiny PNG of one pixel per half cell.
@@ -46,6 +53,7 @@ from __future__ import annotations
 
 import ast
 import builtins
+import contextlib
 import io
 import json
 import os
@@ -57,21 +65,27 @@ import time
 import traceback
 import warnings
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, cast
 
-from ggtui import protocol
+from ggtui import figures, library_plots, protocol
 from ggtui.errors import WorkspaceError
+from ggtui.figures import KeptFigure, SentFigures, figure_of, render_figure, save_figure
+from ggtui.library_plots import LibraryPlot, library_plot, render_library_plot, save_library_plot
 from ggtui.pip_command import PIP_FUNCTION, rewrite_pip_lines, run_pip
 from ggtui.style import plot_title, styled
 from ggtui.text import dedent_block
 from ggtui.variables import Variable, describe, user_names
 
 if TYPE_CHECKING:
+    import plotnine
     import polars as pl
     from ggrust.plot.core import PlotSpec
     from ggrust.plot.subplots import SupPlotsSpec
+    from lets_plot.plot.core import PlotSpec as LetsPlotSpec
+    from lets_plot.plot.subplots import SupPlotsSpec as LetsSupPlotsSpec
+    from matplotlib.figure import Figure
 
-    Plot = PlotSpec | SupPlotsSpec
+    Plot = PlotSpec | SupPlotsSpec | KeptFigure | LibraryPlot
 
 SCALE = 2.0  # device pixels per layout pixel, as in the current pane
 MAX_TABLE_ROWS = 10_000  # rows of a frame sent to the Data tab
@@ -115,6 +129,7 @@ class _Worker:
         self.script_running: str | None = None
         self.script_new: list[int] | None = None  # this run's plots, once it made one
         self.browse_folder: str | None = None  # pages of browse(), made on first use
+        self.sent_figures = SentFigures()  # matplotlib figures sent, to send again if changed
 
     def interrupt(self, number: int, frame: object) -> None:
         """SIGINT handler: interrupt user code; ignore an interrupt while idle."""
@@ -140,7 +155,12 @@ class _Worker:
             raise WorkspaceError(f"plot {index} was cleared")
         width, height = self.size
         start = time.perf_counter()
-        png = self.render_with_tooltips(plot, index, (width, height), self.style)
+        if isinstance(plot, KeptFigure):
+            png = render_figure(plot, (width / SCALE, height / SCALE), SCALE, self.style)
+        elif isinstance(plot, LibraryPlot):
+            png = render_library_plot(plot, (width / SCALE, height / SCALE), SCALE, self.style)
+        else:
+            png = self.render_with_tooltips(plot, index, (width, height), self.style)
         header: protocol.Header = {
             "kind": "plot",
             "plot": index,
@@ -166,10 +186,16 @@ class _Worker:
         columns, rows = self.preview or (1, 1)
         width, height = self.size[0] / SCALE, self.size[1] / SCALE
         scale = min(columns / width, 2 * rows / height)
-        buffer = io.BytesIO()
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            styled(plot, self.style).to_png(buffer, w=width, h=height, unit="px", scale=scale)
+        if isinstance(plot, KeptFigure):
+            png = render_figure(plot, (width, height), scale, self.style)
+        elif isinstance(plot, LibraryPlot):
+            png = render_library_plot(plot, (width, height), scale, self.style)
+        else:
+            buffer = io.BytesIO()
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                styled(plot, self.style).to_png(buffer, w=width, h=height, unit="px", scale=scale)
+            png = buffer.getvalue()
         self.send(
             {
                 "kind": "preview",
@@ -178,7 +204,7 @@ class _Worker:
                 "rows": rows,
                 "style": self.style,
             },
-            buffer.getvalue(),
+            png,
         )
 
     def send_tooltips(
@@ -206,9 +232,12 @@ class _Worker:
             if plot is None:
                 raise WorkspaceError(f"plot {index} was cleared")
             key = (index, width, height, style)
-            if key not in self.tooltips:
-                self.render_with_tooltips(plot, index, size, style)
-            payload = self.tooltips[key]
+            if isinstance(plot, KeptFigure | LibraryPlot):
+                payload = NO_TOOLTIPS  # matplotlib, plotnine and lets-plot plots have no hover
+            else:
+                if key not in self.tooltips:
+                    self.render_with_tooltips(plot, index, size, style)
+                payload = self.tooltips[key]
         except Exception as caught:
             header["error"] = f"{type(caught).__name__}: {caught}"
             payload = b""
@@ -220,6 +249,8 @@ class _Worker:
 
         Read once per plot (``as_dict`` can be slow on large inline data).
         """
+        if isinstance(plot, KeptFigure | LibraryPlot):
+            return plot.title
         if index not in self.titles:
             try:
                 self.titles[index] = plot_title(plot)
@@ -229,7 +260,7 @@ class _Worker:
 
     def render_with_tooltips(
         self,
-        plot: Plot,
+        plot: PlotSpec | SupPlotsSpec,
         index: int,
         size: tuple[int, int],
         style: Literal["dark", "light", "none"],
@@ -271,6 +302,29 @@ class _Worker:
         self.last = value  # a later None hides an earlier value, as in the REPL
         if _is_plot(value):
             self.add_plot(value)  # ty: ignore[invalid-argument-type]
+        elif figures.is_figure(value) and not figures.in_pyplot(value):
+            self.add_figure(value)  # one open in pyplot is sent when the block ends
+        else:
+            self.add_library_plot(value)
+
+    def add_library_plot(self, value: object) -> bool:
+        """Keep, render and send a plotnine or lets-plot plot; False for anything else."""
+        kept = library_plot(value)
+        if kept is None:
+            return False
+        self.add_plot(kept)
+        return True
+
+    def add_figure(self, figure: Figure) -> None:
+        """Keep a snapshot of a matplotlib figure (closing it in pyplot), render and send it."""
+        kept = KeptFigure.keep(figure)
+        self.sent_figures.mark(figure)
+        self.add_plot(kept)
+
+    def send_figures(self) -> None:
+        """Send the figures made (open in pyplot) or drawn on since they were sent."""
+        for figure in self.sent_figures.to_send():
+            self.add_figure(figure)
 
     def add_plot(self, plot: Plot) -> None:
         """Keep ``plot``, render it and send it to the pane."""
@@ -290,6 +344,10 @@ class _Worker:
         except BaseException:
             if self.sent_plot != index:  # an interrupt after the send keeps it
                 self.plots.pop()  # a plot that never reached the app
+                stale = self.spec_files.pop(index, None)  # not the next plot's file
+                if stale is not None:
+                    with contextlib.suppress(OSError):
+                        os.remove(stale)
             raise
 
     def save_spec(self, index: int, plot: Plot) -> None:
@@ -302,11 +360,14 @@ class _Worker:
 
         if self.spec_folder is None:
             return
-        try:
-            data = pickle.dumps(plot, protocol=pickle.HIGHEST_PROTOCOL)
-        except Exception:  # not picklable: the PNG is still kept by the app
-            return
-        if len(data) > MAX_SPEC_BYTES:
+        if isinstance(plot, KeptFigure | LibraryPlot):
+            data = plot.pickled  # None: it does not pickle
+        else:
+            try:
+                data = pickle.dumps(plot, protocol=pickle.HIGHEST_PROTOCOL)
+            except Exception:  # not picklable: the PNG is still kept by the app
+                return
+        if data is None or len(data) > MAX_SPEC_BYTES:
             return
         path = os.path.join(self.spec_folder, f"{self.spec_token}-{index}.pickle")
         try:
@@ -324,8 +385,14 @@ class _Worker:
 
         try:
             with open(spec_file, "rb") as file:
-                plot = pickle.load(file)  # our own file in the user's data folder
-            if not _is_plot(plot):
+                data = file.read()
+            plot = pickle.loads(data)  # our own file in the user's data folder
+            library = library_plots.library_of(plot)
+            if figures.is_figure(plot):
+                plot = KeptFigure(data, None, figures.figure_title(plot))
+            elif library is not None:
+                plot = LibraryPlot(library, plot, data)
+            elif not _is_plot(plot):
                 raise WorkspaceError(f"{spec_file} holds no plot")
         except Exception as caught:
             self.send({"kind": "render_error", "restore": restore, "error": _traceback(caught)})
@@ -383,19 +450,25 @@ class _Worker:
         sys.stderr = _Stream(self, "stderr")
         try:
             self.running = True  # from here on, so Ctrl-C while parsing counts too
-            source = code if filename else rewrite_pip_lines(dedent_block(code))
-            if filename:
-                folder = os.path.dirname(os.path.abspath(filename))
-                if folder not in sys.path:
-                    sys.path.insert(0, folder)  # as ``python script.py`` does
-                self.namespace["__file__"] = filename
-            module = _show_every_expression(ast.parse(source, source_name, "exec"))
-            exec(compile(module, source_name, "exec"), self.namespace)
-        except BaseException as caught:  # the user's error, KeyboardInterrupt included
-            if isinstance(caught, SystemExit):
-                error = f"SystemExit: {caught.code}"
-            else:
-                error = _traceback(caught, source_name)
+            try:
+                source = code if filename else rewrite_pip_lines(dedent_block(code))
+                if filename:
+                    folder = os.path.dirname(os.path.abspath(filename))
+                    if folder not in sys.path:
+                        sys.path.insert(0, folder)  # as ``python script.py`` does
+                    self.namespace["__file__"] = filename
+                module = _show_every_expression(ast.parse(source, source_name, "exec"))
+                exec(compile(module, source_name, "exec"), self.namespace)
+            except BaseException as caught:  # the user's error, KeyboardInterrupt included
+                if isinstance(caught, SystemExit):
+                    error = f"SystemExit: {caught.code}"
+                else:
+                    error = _traceback(caught, source_name)
+            try:  # the figures the block made, even one that failed half way
+                self.send_figures()
+            except BaseException as caught:  # one that cannot draw, or Ctrl-C while drawing
+                failed = _traceback(caught, source_name)
+                error = f"{error}\n{failed}" if error else failed
         finally:
             self.running = False
             self.script_running = None
@@ -403,7 +476,12 @@ class _Worker:
                 stream.flush()
             sys.stdout, sys.stderr = stdout, stderr
         shown: str | None = None
-        if self.last is not None and not _is_plot(self.last):
+        if (
+            self.last is not None
+            and not _is_plot(self.last)
+            and not figures.is_figure(self.last)
+            and library_plots.library_of(self.last) is None
+        ):
             try:
                 shown = repr(self.last)
             except BaseException as caught:  # a repr that raises, even KeyboardInterrupt
@@ -443,6 +521,8 @@ class _Worker:
         """Answer requests until the app closes the connection."""
         signal.signal(signal.SIGINT, self.interrupt)
         self.namespace[_SHOW] = self.show_value
+        figures.on_show = self.send_figures  # plt.show()
+        library_plots.on_show = self.add_library_plot  # plotnine's and lets-plot's p.show()
         exec("from ggrust import *\nfrom ggrust.data import *", self.namespace)
         self.namespace[PIP_FUNCTION] = run_pip  # what ``%pip`` lines call
         self.namespace.update(Commands(self).names())
@@ -577,9 +657,13 @@ class Commands:
 
         Parameters
         ----------
-        data : PlotSpec, SupPlotsSpec, polars DataFrame, LazyFrame or Series, or pandas DataFrame
-            What to show. Frames send their first 10,000 rows (a LazyFrame collects
-            only those); the table says how many rows there are in all.
+        data : plot, matplotlib Figure or Axes, seaborn grid, or data frame
+            What to show: a ggrust plot (PlotSpec or SupPlotsSpec); a plotnine
+            ``ggplot`` or a lets-plot plot; a figure (an Axes or a seaborn grid shows
+            its figure); a polars DataFrame, LazyFrame or Series, or a pandas
+            DataFrame.
+            Frames send their first 10,000 rows (a LazyFrame collects only those);
+            the table says how many rows there are in all.
         name : str or None, default=None
             The table's title; the variable's name when None.
 
@@ -590,6 +674,12 @@ class Commands:
         """
         if _is_plot(data):
             self._worker.add_plot(data)  # ty: ignore[invalid-argument-type]
+            return
+        if self._worker.add_library_plot(data):
+            return
+        figure = figure_of(data)
+        if figure is not None:
+            self._worker.add_figure(figure)
             return
         frame, total, nulls_of_all = _table(data)
         payload = io.BytesIO()
@@ -619,13 +709,17 @@ class Commands:
         title, text = help_text(target)
         self._worker.send({"kind": "help", "title": title, "text": text})
 
-    def last(self) -> PlotSpec | SupPlotsSpec:
+    def last(
+        self,
+    ) -> PlotSpec | SupPlotsSpec | Figure | plotnine.ggplot | LetsPlotSpec | LetsSupPlotsSpec:
         """Return the plot on screen, to build on: ``last() + theme_bw()``.
 
         Returns
         -------
-        PlotSpec or SupPlotsSpec
-            The plot as you made it.
+        PlotSpec, SupPlotsSpec, Figure, plotnine ggplot or lets-plot plot
+            The plot as you made it; for a matplotlib figure, a copy of it as it was
+            sent (drawing on it and showing it makes a new plot); for a plotnine
+            plot, a copy (``p += ...`` on it leaves the plot history alone).
 
         Raises
         ------
@@ -641,6 +735,19 @@ class Commands:
                 "no plot of this console is on screen; make one, or pick one with F2/F3 "
                 "(plots made before a kernel restart cannot be taken back)"
             )
+        if isinstance(plot, KeptFigure):
+            return plot.figure()
+        if isinstance(plot, LibraryPlot):
+            kept = library_plot(plot.plot)  # a fresh copy of a plotnine plot
+            assert kept is not None
+            return kept.plot
+        return plot
+
+    def _shown(self) -> Plot:
+        """Return the plot on screen as the kernel keeps it (``last`` explains the error)."""
+        self.last()
+        plot = self._worker.plots[self._worker.current]  # ty: ignore[invalid-argument-type]
+        assert plot is not None
         return plot
 
     def save(
@@ -653,7 +760,8 @@ class Commands:
         Parameters
         ----------
         filename : str or PathLike
-            Where to save; the extension picks the format, as in ``ggsave``.
+            Where to save; the extension picks the format, as in ``ggsave`` (or
+            ``savefig`` for a matplotlib figure, ``save`` for a plotnine plot).
         w, h : float or None, default=None
             Size in pixels; the pane's plot area when None.
 
@@ -669,8 +777,19 @@ class Commands:
         """
         from ggrust import ggsave
 
-        plot = self.last()
+        plot = self._shown()
         width, height = self._worker.size
+        if isinstance(plot, KeptFigure):
+            path = os.path.abspath(os.path.expanduser(os.fspath(filename)))
+            path = save_figure(plot, path, (w or round(width / SCALE), h or round(height / SCALE)))
+            print(f"saved {path}")
+            return path
+        if isinstance(plot, LibraryPlot):
+            path = os.path.abspath(os.path.expanduser(os.fspath(filename)))
+            size = (w or round(width / SCALE), h or round(height / SCALE))
+            path = save_library_plot(plot, path, size)
+            print(f"saved {path}")
+            return path
         path = ggsave(
             plot, filename, w=w or round(width / SCALE), h=h or round(height / SCALE), unit="px"
         )
@@ -741,14 +860,23 @@ class Commands:
         Raises
         ------
         WorkspaceError
-            When no plot of this console is on screen.
+            When no plot of this console is on screen, or it is a matplotlib figure
+            or a plotnine plot.
         """
         import tempfile
         import webbrowser
 
         from ggrust import ggsave
 
-        plot = self.last()
+        plot = self._shown()
+        if isinstance(plot, KeptFigure) or (
+            isinstance(plot, LibraryPlot) and plot.library == "plotnine"
+        ):
+            kind = "a matplotlib figure" if isinstance(plot, KeptFigure) else "a plotnine plot"
+            raise WorkspaceError(
+                f"browse() opens ggrust and lets-plot plots only: {kind} has no interactive "
+                "page; save('plot.svg') saves it for the browser"
+            )
         if self._worker.browse_folder is None:  # the app's folder, which it deletes on quit
             folder = os.environ.get("GGTUI_BROWSE") or ""
             if not os.path.isdir(folder):
@@ -757,13 +885,15 @@ class Commands:
         index = self._worker.current
         name = f"plot-{index}-{time.time_ns()}.html"
         width, height = self._worker.size
-        path = ggsave(
-            plot,
-            os.path.join(self._worker.browse_folder, name),
-            w=round(width / SCALE),
-            h=round(height / SCALE),
-            unit="px",
-        )
+        page = os.path.join(self._worker.browse_folder, name)
+        w, h = round(width / SCALE), round(height / SCALE)
+        if isinstance(plot, LibraryPlot):  # a lets-plot plot: lets-plot writes its own page
+            from lets_plot import ggsave as lets_plot_ggsave
+
+            lets_plot = cast("LetsPlotSpec | LetsSupPlotsSpec", plot.plot)
+            path = lets_plot_ggsave(lets_plot, page, w=w, h=h, unit="px")
+        else:
+            path = ggsave(plot, page, w=w, h=h, unit="px")
         try:
             opened = webbrowser.open(Path(path).as_uri())
         except Exception:  # a broken BROWSER setting is not the plot's fault
@@ -806,7 +936,7 @@ def _is_plot(value: object) -> bool:
     return isinstance(value, PlotSpec | SupPlotsSpec)
 
 
-def data_rows(plot: Plot) -> int:
+def data_rows(plot: PlotSpec | SupPlotsSpec) -> int:
     """Return the data rows a plot draws from: every frame in its spec, each counted once.
 
     Frames are the plot's and its layers' ``data`` (and those of a grid's figures).
@@ -974,6 +1104,8 @@ def _traceback(error: BaseException, source_name: str = "<console>") -> str:
 def main() -> None:
     """Serve the app on the socket whose file descriptor is the first argument."""
     connection = socket.socket(fileno=int(sys.argv[1]))
+    figures.use_backend_on_import()
+    library_plots.patch_show_on_import()
     threading.Thread(target=_exit_with_parent, args=(os.getppid(),), daemon=True).start()
     builtins.input = _no_input  # ty: ignore[invalid-assignment]
     _Worker(connection).serve()

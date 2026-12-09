@@ -37,9 +37,13 @@ ggtui = "ggtui.cli:main"
 
 [dependency-groups]
 dev = [
+    "lets-plot>=4.11",
+    "matplotlib>=3.11.2",
     "numpy>=2.4",
+    "plotnine>=0.15.9",
     "pytest>=8",
     "ruff>=0.15",
+    "seaborn>=0.13.2",
     "ty>=1.0",
 ]
 

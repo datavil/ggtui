@@ -1852,3 +1852,328 @@ def test_pip_line_runs_in_the_console() -> None:
         assert "_ggtui_pip" not in [item["name"] for item in app.variables]
 
     _run(scenario)
+
+
+# --- matplotlib and seaborn figures ---------------------------------------------------------
+
+
+def _png_size(png: bytes) -> tuple[int, int]:
+    """Return a PNG's width and height from its header."""
+    return int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")
+
+
+def test_matplotlib_and_seaborn_figures_show_in_the_plots_tab(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("matplotlib")
+    pytest.importorskip("seaborn")
+    monkeypatch.chdir(tmp_path)
+
+    async def scenario(app: Workspace, pilot: Pilot[None]) -> None:
+        # a figure the block made is sent once the block ends, at the pane's size
+        done = await _run_block(
+            app, pilot, "import matplotlib.pyplot as plt\nplt.plot([1, 2, 3], [3, 1, 2])"
+        )
+        assert done["error"] is None and len(app.plots) == 1
+        plot = app.plots[0]
+        assert plot.png is not None and plot.png.startswith(_PNG)
+        assert (plot.width, plot.height) == app.pane_pixels() == _png_size(plot.png)
+        # plt.show() sends at once; the block's end does not send it again
+        done = await _run_block(
+            app,
+            pilot,
+            "fig, ax = plt.subplots()\nax.bar(['a', 'b'], [1, 2])\nplt.show()\nprint('after')",
+        )
+        assert done["error"] is None and len(app.plots) == 2
+        # drawing on a sent figure sends it again; a block without figures sends none
+        await _run_block(app, pilot, "ax.set_title('changed')\nx = 1")
+        assert len(app.plots) == 3 and app.plots[2].title == "changed"
+        await _run_block(app, pilot, "y = 2")
+        assert len(app.plots) == 3
+        # the history keeps each figure as it was sent
+        await pilot.press("f2")
+        done = await _run_block(app, pilot, "last().axes[0].get_title()")
+        assert done["repr"] == "''"
+        # a figure as a top-level expression is shown, without its repr
+        done = await _run_block(app, pilot, "fig")
+        assert done["repr"] is None and len(app.plots) == 4
+        # seaborn draws through pyplot; show() takes an Axes too
+        done = await _run_block(
+            app, pilot, "import seaborn as sns\nax2 = sns.histplot(x=[1, 2, 2, 3, 3, 3])"
+        )
+        assert done["error"] is None and len(app.plots) == 5
+        done = await _run_block(app, pilot, "show(ax2)")
+        assert done["error"] is None and len(app.plots) == 6
+        # F6 re-draws the figure in the next look
+        before = app.plots[-1].png
+        await pilot.press("f6")
+        await _until(lambda: app.plots[-1].style == app.style and app.plots[-1].png != before)
+        # Ctrl-S saves it; browse() says it cannot
+        await pilot.press("ctrl+s")
+        await _until(lambda: (tmp_path / "ggrust-plot-6.png").exists())
+        assert (tmp_path / "ggrust-plot-6.png").read_bytes().startswith(_PNG)
+        await _until(lambda: not app.kernel.busy)
+        done = await _run_block(app, pilot, "browse()")
+        assert "WorkspaceError" in str(done["error"]) and "matplotlib" in str(done["error"])
+        # a figure that does not pickle still shows, but is not kept for a restart
+        done = await _run_block(
+            app,
+            pilot,
+            "from matplotlib.ticker import FuncFormatter\nf, a = plt.subplots()\n"
+            "a.xaxis.set_major_formatter(FuncFormatter(lambda v, p: f'{v:.0f}!'))",
+        )
+        assert done["error"] is None and len(app.plots) == 7
+        assert app.plots[-1].spec_file is None and app.plots[0].spec_file is not None
+        # an error half way still sends what was drawn
+        done = await _run_block(app, pilot, "plt.plot([1, 2])\n1 / 0")
+        assert "ZeroDivisionError" in str(done["error"]) and len(app.plots) == 8
+
+    _run(scenario, terminal=TerminalInfo(kitty=True, style="dark"), data=tmp_path)
+
+
+def test_a_kept_figure_is_redrawn_after_a_restart(tmp_path: Path) -> None:
+    pytest.importorskip("matplotlib")
+
+    async def first(app: Workspace, pilot: Pilot[None]) -> None:
+        done = await _run_block(
+            app,
+            pilot,
+            "import matplotlib.pyplot as plt\nplt.scatter([1, 2], [2, 1])\nplt.title('kept')",
+        )
+        assert done["error"] is None and app.plots[0].spec_file is not None
+
+    async def second(app: Workspace, pilot: Pilot[None]) -> None:
+        assert len(app.plots) == 1
+        await _until(lambda: app.plots[0].generation == app.kernel.generation)
+        assert (app.plots[0].width, app.plots[0].height) == app.pane_pixels()
+        assert app.plots[0].title == "kept"
+        done = await _run_block(app, pilot, "last().axes[0].get_title()")
+        assert done["repr"] == "'kept'"
+
+    _run(first, data=tmp_path)
+    _run(second, size=(150, 44), data=tmp_path)
+
+
+def test_restyle_recolors_grays_and_keeps_colors() -> None:
+    matplotlib = pytest.importorskip("matplotlib")
+    from matplotlib.colors import to_hex
+    from matplotlib.figure import Figure
+
+    from ggtui.figures import FOREGROUNDS, KeptFigure, render_figure, restyle
+
+    figure = Figure()
+    axes = figure.subplots()
+    axes.plot([1, 2], [1, 2], color="black", label="line")
+    axes.set_title("title")
+    red = axes.text(1, 1, "red", color="red")
+    axes.legend()
+    restyle(figure, "dark")
+    foreground = FOREGROUNDS["dark"]
+    assert figure.patch.get_facecolor()[3] == 0 and axes.patch.get_facecolor()[3] == 0
+    assert to_hex(axes.title.get_color()) == foreground
+    assert to_hex(axes.spines["left"].get_edgecolor()) == foreground
+    assert to_hex(red.get_color()) == "#ff0000"
+    assert to_hex(axes.lines[0].get_color()) == "#000000"  # data stays as made
+    assert axes.get_legend().get_frame().get_facecolor()[3] == 0
+    # a render draws a copy: the kept snapshot is untouched
+    kept = KeptFigure.keep(Figure())
+    png = render_figure(kept, (200, 100), 2.0, "dark")
+    assert _png_size(png) == (400, 200)
+    assert kept.figure().patch.get_facecolor()[3] == 1
+    assert matplotlib.get_backend()  # nothing above opened pyplot
+
+
+def test_figure_bug_hunt_regressions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("matplotlib")
+    monkeypatch.chdir(tmp_path)
+
+    async def scenario(app: Workspace, pilot: Pilot[None]) -> None:
+        # plt.figure(...) as a statement is not sent blank: one plot, at the figsize made
+        done = await _run_block(
+            app,
+            pilot,
+            "import os, matplotlib.pyplot as plt\nplt.figure(figsize=(3, 2))\nplt.plot([1, 2])",
+        )
+        assert done["error"] is None and len(app.plots) == 1
+        done = await _run_block(app, pilot, "list(last().get_size_inches())")
+        assert done["repr"] == "[np.float64(3.0), np.float64(2.0)]"
+        # the backend is not in the environment that child processes inherit
+        done = await _run_block(app, pilot, "os.environ.get('MPLBACKEND')")
+        assert done["error"] is None and done["repr"] is None
+        done = await _run_block(app, pilot, "import matplotlib\nmatplotlib.get_backend()")
+        assert done["repr"] == "'module://ggtui.matplotlib_backend'"
+        # save() without an extension says which file it wrote
+        done = await _run_block(app, pilot, "os.path.basename(save('noext'))")
+        assert done["repr"] == "'noext.png'" and (tmp_path / "noext.png").exists()
+        # show() takes an Axes in a subfigure
+        done = await _run_block(
+            app,
+            pilot,
+            "from matplotlib.figure import Figure\nax = Figure().subfigures(1, 1).subplots()\n"
+            "show(ax)",
+        )
+        assert done["error"] is None and len(app.plots) == 2
+
+    _run(scenario, terminal=TerminalInfo(kitty=True, style="dark"))
+
+
+# --- plotnine and lets-plot plots -----------------------------------------------------------
+
+
+def test_plotnine_and_lets_plot_plots_show_in_the_plots_tab(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("plotnine")
+    pytest.importorskip("lets_plot")
+    monkeypatch.chdir(tmp_path)
+
+    async def scenario(app: Workspace, pilot: Pilot[None]) -> None:
+        # a plotnine plot as the block's value is shown, without its repr, at pane size
+        done = await _run_block(
+            app,
+            pilot,
+            "import pandas as pd, plotnine as pn\n"
+            "frame = pd.DataFrame({'x': [1, 2, 3], 'y': [3, 1, 2]})\n"
+            "p = pn.ggplot(frame, pn.aes('x', 'y'))"
+            " + pn.geom_point() + pn.ggtitle('nine')\np",
+        )
+        assert done["error"] is None and done["repr"] is None and len(app.plots) == 1
+        plot = app.plots[0]
+        assert plot.png is not None and plot.png.startswith(_PNG)
+        assert (plot.width, plot.height) == app.pane_pixels() == _png_size(plot.png)
+        assert plot.title == "nine" and plot.spec_file is not None
+        # its own p.show() and show(p) send it; p += ... later leaves the history alone
+        done = await _run_block(app, pilot, "p.show()\nshow(p)\np += pn.ggtitle('changed')")
+        assert done["error"] is None and len(app.plots) == 3
+        assert app.plots[2].title == "nine"
+        # p.draw() is a matplotlib figure: shown once, as a figure
+        done = await _run_block(app, pilot, "p.draw()")
+        assert done["error"] is None and len(app.plots) == 4
+        # a lets-plot plot: value, show(p) and p.show(); its layers are no plots
+        done = await _run_block(
+            app,
+            pilot,
+            "import lets_plot as lp\n"
+            "q = lp.ggplot({'x': [1, 2]}, lp.aes('x', 'x')) + lp.geom_line() + lp.ggtitle('lets')\n"
+            "q\nlp.geom_point()",
+        )
+        assert done["error"] is None and len(app.plots) == 5 and app.plots[4].title == "lets"
+        assert done["repr"] is not None  # the layer's repr, not a plot
+        done = await _run_block(app, pilot, "q.show()\nshow(lp.gggrid([q, q]))")
+        assert done["error"] is None and len(app.plots) == 7
+        assert (app.plots[6].width, app.plots[6].height) == _png_size(app.plots[6].png or b"")
+        # F6 re-draws both in the next look
+        before = app.plots[-1].png
+        await pilot.press("f6")
+        await _until(lambda: app.plots[-1].style == app.style and app.plots[-1].png != before)
+        # Ctrl-S saves the lets-plot grid; browse() writes its page
+        await pilot.press("ctrl+s")
+        await _until(lambda: (tmp_path / "ggrust-plot-7.png").exists())
+        await _until(lambda: not app.kernel.busy)
+        assert (tmp_path / "ggrust-plot-7.png").read_bytes().startswith(_PNG)
+        done = await _run_block(app, pilot, "import os\nos.environ['BROWSER'] = 'true'\nbrowse()")
+        assert done["error"] is None and str(done["repr"]).endswith(".html'")
+        # a plotnine plot saves through plotnine (PNG without an extension); no browse()
+        await pilot.press("f2", "f2", "f2", "f2", "f2", "f2")
+        await _until(lambda: app.current == 0)
+        done = await _run_block(app, pilot, "os.path.basename(save('nine'))")
+        assert done["error"] is None and done["repr"] == "'nine.png'"
+        assert (tmp_path / "nine.png").read_bytes().startswith(_PNG)
+        done = await _run_block(app, pilot, "browse()")
+        assert "WorkspaceError" in str(done["error"]) and "plotnine" in str(done["error"])
+        done = await _run_block(app, pilot, "type(last()).__name__, last() is p")
+        assert done["repr"] == "('ggplot', False)"
+
+    _run(scenario, terminal=TerminalInfo(kitty=True, style="dark"), data=tmp_path)
+
+
+def test_library_plots_are_redrawn_after_a_restart(tmp_path: Path) -> None:
+    pytest.importorskip("plotnine")
+    pytest.importorskip("lets_plot")
+
+    async def first(app: Workspace, pilot: Pilot[None]) -> None:
+        done = await _run_block(
+            app,
+            pilot,
+            "import pandas as pd, plotnine as pn, lets_plot as lp\n"
+            "pn.ggplot(pd.DataFrame({'x': [1, 2]}), pn.aes('x', 'x'))"
+            " + pn.geom_point() + pn.ggtitle('nine')\n"
+            "lp.ggplot({'x': [1, 2]}, lp.aes('x', 'x')) + lp.geom_point() + lp.ggtitle('lets')",
+        )
+        assert done["error"] is None and len(app.plots) == 2
+        assert all(plot.spec_file is not None for plot in app.plots)
+
+    async def second(app: Workspace, pilot: Pilot[None]) -> None:
+        assert len(app.plots) == 2
+        await _until(lambda: app.plots[1].generation == app.kernel.generation)
+        done = await _run_block(app, pilot, "type(last()).__module__")
+        assert done["repr"] == "'lets_plot.plot.core'"
+        await pilot.press("f2")  # the plotnine plot is re-drawn when it is on screen
+        await _until(lambda: app.current == 0 and app.plots[0].generation == app.kernel.generation)
+        for plot in app.plots:
+            assert (plot.width, plot.height) == app.pane_pixels()
+        assert [plot.title for plot in app.plots] == ["nine", "lets"]
+
+    _run(first, data=tmp_path)
+    _run(second, size=(150, 44), data=tmp_path)
+
+
+def test_plotnine_pane_theme_keeps_blank_elements_blank() -> None:
+    plotnine = pytest.importorskip("plotnine")
+
+    from ggtui.library_plots import FOREGROUNDS, plotnine_pane_theme
+
+    classic = plotnine.theme_classic()
+    dressed = classic + plotnine_pane_theme(classic, "dark")
+    assert dressed.T.is_blank("panel_grid_major_x")  # theme_classic has no grid
+    assert not dressed.T.is_blank("axis_line_x")
+    gray = plotnine.theme_gray()
+    dressed = gray + plotnine_pane_theme(gray, "light")
+    assert not dressed.T.is_blank("panel_grid_major_x")
+    assert dressed.T.is_blank("panel_border")  # theme_gray has none
+    assert dressed.T.getp(("axis_text_x", "color")) == FOREGROUNDS["light"]
+
+
+def test_styled_lets_plot_follows_the_ggrust_rules() -> None:
+    lets_plot = pytest.importorskip("lets_plot")
+
+    from ggtui.library_plots import styled_lets_plot
+
+    plot = lets_plot.ggplot() + lets_plot.theme(title=lets_plot.element_text(color="black"))
+    dressed = styled_lets_plot(plot, "dark").as_dict()["theme"]
+    assert dressed["flavor"] == "high_contrast_dark" and "color" not in dressed["title"]
+    assert plot.as_dict()["theme"]["title"]["color"] == "black"  # the plot is unchanged
+    own = plot + lets_plot.flavor_solarized_light()
+    assert styled_lets_plot(own, "dark") is own
+    assert styled_lets_plot(plot, "none") is plot
+
+
+def test_library_plot_bug_hunt_regressions(tmp_path: Path) -> None:
+    pandas = pytest.importorskip("pandas")
+    plotnine = pytest.importorskip("plotnine")
+    lets_plot = pytest.importorskip("lets_plot")
+
+    from ggtui.library_plots import library_plot, render_library_plot, styled_lets_plot
+
+    # a kept plot is a snapshot: changing the data later leaves it alone
+    frame = pandas.DataFrame({"x": [1, 2, 3], "y": [3, 1, 2]})
+    kept = library_plot(plotnine.ggplot(frame, plotnine.aes("x", "y")) + plotnine.geom_point())
+    assert kept is not None and kept.pickled is not None
+    before = render_library_plot(kept, (200, 100), 1.0, "dark")
+    frame["y"] = [100, 200, 300]
+    assert render_library_plot(kept, (200, 100), 1.0, "dark") == before
+    data = {"x": [1, 2], "y": [1, 2]}
+    kept = library_plot(lets_plot.ggplot(data, lets_plot.aes("x", "y")) + lets_plot.geom_point())
+    assert kept is not None
+    data["y"][0] = 1000
+    assert kept.plot.as_dict()["data"]["y"] == [1, 2]
+    # plotnine's default black geoms take the look's ink on the copy drawn, not the class
+    kept = library_plot(plotnine.ggplot(frame, plotnine.aes("x", "y")) + plotnine.geom_line())
+    assert kept is not None
+    dark = render_library_plot(kept, (200, 100), 1.0, "dark")
+    assert dark != render_library_plot(kept, (200, 100), 1.0, "none")
+    assert plotnine.geom_line.DEFAULT_AES["color"] == "black"
+    # a grid's figures lose their text colors too
+    figure = lets_plot.ggplot() + lets_plot.theme(axis_text=lets_plot.element_text(color="red"))
+    grid = styled_lets_plot(lets_plot.gggrid([figure, figure]), "dark").as_dict()
+    assert "color" not in grid["figures"][0]["theme"]["axis_text"]

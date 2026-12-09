@@ -6,6 +6,17 @@
 
 - The console and the tabs can be resized: Option+Shift+←/→ moves the split by 5%,
   or drag the column between them with the mouse. The split is kept for the next start.
+- matplotlib and seaborn figures show in the Plots tab: the figures a block makes or
+  draws on appear when it ends (`plt.show()`, `show(fig)` or `fig` alone show one at
+  once). They are drawn again at the tab's size and in the plot look (F6), kept in the
+  history and between sessions, and saved with Ctrl-S or `save()`; they have no hover.
+  matplotlib and seaborn are not installed with ggtui: `%pip install seaborn`.
+- plotnine and lets-plot plots show in the Plots tab: `p` alone, `show(p)` or the
+  library's own `p.show()`. They are drawn again at the tab's size and in the plot look
+  (F6: lets-plot gets the high-contrast flavor ggrust plots get, plotnine a matching
+  theme on top of its own), kept in the history and between sessions, and saved with
+  Ctrl-S or `save()`; `browse()` opens lets-plot's own page. They have no hover.
+  Install them in the console: `%pip install plotnine lets-plot`.
 
 ## 0.6.1 (2026-12-06)
 

@@ -87,15 +87,15 @@ They exist only in the workspace console; `from ggrust import *` does not add th
 
 | Command | What it does |
 |---|---|
-| `show(x)` | Show a data frame (polars or pandas) as a table in the Data tab, or a plot in the Plots tab. |
+| `show(x)` | Show a data frame (polars or pandas) as a table in the Data tab, or a plot in the Plots tab (a ggrust plot, a plotnine or lets-plot plot, a matplotlib Figure or Axes, or a seaborn grid). |
 | `help(x)` | Show the help of a function or class, formatted, in the Help tab. |
-| `last()` | Return the plot on screen, to build on: `last() + theme_bw()`. |
-| `save(filename, w=None, h=None)` | Save the plot on screen at the tab's size (or `w` x `h` pixels); the extension picks the format, as in `ggsave`. |
+| `last()` | Return the plot on screen, to build on: `last() + theme_bw()`. For a matplotlib figure, a copy of it as it was shown: draw on it and show it for a new plot. For a plotnine plot, a copy (`+=` on it leaves the history alone). |
+| `save(filename, w=None, h=None)` | Save the plot on screen at the tab's size (or `w` x `h` pixels); the extension picks the format, as in `ggsave` (`savefig` for a matplotlib figure, plotnine's `save`, lets-plot's `ggsave`); PNG for a figure or a plotnine or lets-plot plot when it has none. |
 | `style(name)` | How plots with no flavor of their own look: `"dark"`, `"light"` or `"none"`. |
 | `clear()` | Empty the plot history. |
 | `edit(path)` | Open a script in the Script editor above the console (a new file is written on the first Ctrl-S). |
 | `%pip install x` | Install packages into the kernel's Python (`!pip` works too). It runs `uv pip` for that interpreter, or `python -m pip` when uv is not on the PATH. After an install or uninstall, restart the kernel (F5, which clears variables): a new package imports right away, but libraries already loaded may not see it, and one already imported keeps its old version. |
-| `browse()` | Open the plot on screen in the web browser, interactive (tooltips, zoom), at the tab's size. Over SSH, where no browser opens, it prints the page's path. |
+| `browse()` | Open the plot on screen in the web browser, interactive (tooltips, zoom), at the tab's size. Over SSH, where no browser opens, it prints the page's path. ggrust and lets-plot plots only (lets-plot writes its own page): a matplotlib figure or a plotnine plot has no interactive page. |
 
 `input()` cannot read in the console (the kernel has no stdin) and raises
 `WorkspaceError`.
@@ -124,6 +124,47 @@ targets with the plot; the first hover over a plot fetches and indexes them (abo
 100,000 points, later while a block runs), and after that a hover answers in a few
 milliseconds. Plots drawn from more than 200,000 data rows (all their frames
 together) show no hover: their tooltips would take hundreds of MB to build.
+
+**matplotlib and seaborn** figures are plots too, once installed in the kernel's
+Python (`%pip install seaborn`; ggtui does not install them). The figures a block
+makes, or that it draws on after they were shown, appear in the Plots tab when the
+block ends, even one that fails half way, and are then closed in pyplot (as in
+Jupyter). `plt.show()`, `show(fig)` (or an Axes, or a seaborn grid) and a figure as a
+top-level expression (`fig`) show one at once.
+
+```python
+import seaborn as sns
+sns.histplot(mpg.to_dict(as_series=False), x="hwy", hue="drv")  # seaborn takes pandas or a dict
+```
+
+Each is kept as it was when shown and drawn again at the tab's size, with matplotlib's
+tight layout when the figure has no layout of its own. The plot look (F6) works as for
+ggrust plots: dark and light make gray and white backgrounds transparent and gray
+text, ticks and spines readable, leaving the colors of the data alone; none draws
+the figure as made. `save` writes it as made. Figures have no hover. A figure that
+cannot be pickled (a `lambda` tick formatter) is drawn as it is now, in its own look,
+and is not kept for the next session.
+
+**plotnine and lets-plot** plots show too, once installed (`%pip install plotnine
+lets-plot`). A plot as a top-level expression (`p`), `show(p)` and the library's own
+`p.show()` send it to the Plots tab; plotnine's `p.draw()` returns a matplotlib
+figure, which shows as one.
+
+```python
+import pandas as pd, plotnine as pn
+cars = pd.DataFrame(mpg.to_dict(as_series=False))  # plotnine takes pandas
+pn.ggplot(cars, pn.aes("displ", "hwy", color="drv")) + pn.geom_point()
+```
+
+Both are drawn again at the tab's size, by their own library (lets-plot exports
+PNGs without a browser). In the dark and light looks (F6), a lets-plot plot gets the
+same high-contrast flavor and transparent background as a ggrust plot, unless it
+picks a flavor of its own; a plotnine plot gets a theme on top of its own: text and
+axis lines in the look's color, transparent backgrounds, faint grid lines and facet
+strips (elements its theme leaves blank stay blank). None draws them as made, as
+does `save`. A plotnine plot is kept as a copy, so `p += ...` later does not change
+the history. They have no hover; `browse()` opens a lets-plot plot in lets-plot's own
+interactive page (which loads lets-plot's script from the web).
 
 **Compare** (F7 or `compare` under the plot) pins the plot on screen on the left and
 shows the others beside it, both at half the tab's width: F2/F3 change the right
