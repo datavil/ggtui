@@ -12,7 +12,13 @@ widget), ``terminal`` (terminal probe and cell size), ``kernel`` (the app's side
 of the kernel), ``worker`` (the kernel), ``protocol`` (message framing), ``style``
 (the pane flavor), ``text`` (small text helpers), ``pane_pages`` (text and table
 pages), ``errors`` and ``cli`` (the ``ggtui`` command). The command is the
-interface; module contents may change in any 0.x release.
+interface; module contents may change in any 0.x release. ``__version__`` is the
+installed package's version (from ``pyproject.toml``).
 """
 
-__version__ = "0.6.0"
+from importlib.metadata import PackageNotFoundError, version
+
+try:  # pyproject.toml is the one place the version is written
+    __version__ = version("ggtui")
+except PackageNotFoundError:  # run from a source tree that was never installed
+    __version__ = "0+unknown"

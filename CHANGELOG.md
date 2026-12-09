@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `ggtui --with seaborn` (any number of times) adds packages for one run, through
+  `uv run --with`, without installing them into ggtui's environment. It needs uv on
+  the PATH; without it, ggtui exits with a message saying how to install the packages
+  instead.
+
+### Fixed
+
+- `ggtui --version` printed 0.6.0 in 0.6.1 and 0.7.0: it now reads the installed
+  package's version, so it follows `pyproject.toml`.
+
 ## 0.7.0 (2026-12-09)
 
 ### Added

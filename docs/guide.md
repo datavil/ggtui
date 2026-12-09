@@ -35,6 +35,23 @@ ggplot(mpg, aes("displ", "hwy", color="class")) + geom_point()
 The plot shows in the Plots tab, and the console says `↳ plot 1`. Every plot of a
 block is drawn, not only the last one.
 
+### Add packages for one run
+
+```bash
+ggtui --with seaborn --with plotnine
+```
+
+starts ggtui again through `uv run --with`, with those packages added for this run
+only, on top of ggtui's own Python: nothing is installed into ggtui's environment, and
+the next plain `ggtui` starts without them (uv caches them, so later runs start fast).
+`--with` takes any requirement uv takes (`--with "seaborn>=0.13"`), can be given any
+number of times, and goes with the other options (`ggtui --demo --with seaborn`,
+`ggtui run analysis.py --with plotnine`). It needs [uv](https://docs.astral.sh/uv/) on
+the PATH; without uv, ggtui exits with a message. To keep a package, install it into
+ggtui's environment instead: `uv tool install ggtui --with seaborn`, `pipx inject
+ggtui seaborn`, or `%pip install seaborn` in the console (a `%pip install` during a
+`--with` run goes into that run's environment and is gone afterwards).
+
 ### Run a script, again on every save
 
 ```bash

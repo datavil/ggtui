@@ -43,8 +43,9 @@ F6 plot look, F7 compare, F8 script/console, Ctrl-T theme, Ctrl-Q quit. The full
 
 ![ggtui after `ggtui run penguins_tour.py`: the script's two plots, the last one shown](https://raw.githubusercontent.com/datavil/ggtui/main/docs/images/workspace-violin.png)
 
-matplotlib and seaborn figures show in the Plots tab too (install them in the
-console with `%pip install seaborn`): every figure a block makes appears when it ends,
+matplotlib and seaborn figures show in the Plots tab too (`ggtui --with seaborn`
+adds seaborn for one run through `uv run --with`, or install it in the console with
+`%pip install seaborn`): every figure a block makes appears when it ends,
 drawn again at the tab's size and in the plot look, without hover. So do plotnine and
 lets-plot plots (`%pip install plotnine lets-plot`), shown with `p`, `show(p)` or
 `p.show()`.

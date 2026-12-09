@@ -773,6 +773,11 @@ def test_cli_help_version_and_unknown_arguments(capsys: pytest.CaptureFixture[st
     assert f"ggtui {__version__}" in out and "ggtui run script.py [--watch]" in out
     _cli.main(["--version"])
     assert capsys.readouterr().out.strip() == f"ggtui {__version__}"
+    # the version is pyproject.toml's, not a copy that releases forget to bump
+    import tomllib
+
+    pyproject = Path(__file__).parents[1] / "pyproject.toml"
+    assert __version__ == tomllib.loads(pyproject.read_text())["project"]["version"]
     with pytest.raises(SystemExit) as raised:
         _cli.main(["--classic"])
     assert raised.value.code == 2
@@ -786,6 +791,71 @@ def test_cli_exits_with_a_message_on_windows(monkeypatch: pytest.MonkeyPatch) ->
     with pytest.raises(SystemExit) as raised:
         _cli.main([])
     assert "does not run on Windows" in str(raised.value.code)
+
+
+def test_cli_with_relaunches_through_uv_run(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    from ggtui import cli as _cli
+
+    launched: list[tuple[str, list[str]]] = []
+    monkeypatch.setattr(_cli.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(_cli.os, "execv", lambda path, command: launched.append((path, command)))
+    _cli.main(["--with", "seaborn", "--demo", "--with=plotnine>=0.15"])
+    path, command = launched[0]
+    assert path == "/bin/uv"
+    assert command == [
+        "/bin/uv", "run", "--no-project", "--python", sys.executable,
+        "--with", "seaborn", "--with", "plotnine>=0.15",
+        "--", "python", "-m", "ggtui", "--demo",
+    ]  # fmt: skip
+    script = tmp_path / "script.py"
+    script.write_text("x = 1\n")
+    _cli.main(["run", str(script), "--watch", "--with", "lets-plot"])
+    assert launched[1][1][-6:] == ["python", "-m", "ggtui", "run", str(script), "--watch"]
+    # wrong arguments are reported before uv resolves and installs anything
+    with pytest.raises(SystemExit) as raised:
+        _cli.main(["--with", "seaborn", "bogus"])
+    assert raised.value.code == 2 and "unknown arguments 'bogus'" in capsys.readouterr().err
+    with pytest.raises(SystemExit) as raised:
+        _cli.main(["run", "--with", "seaborn"])
+    assert "ggtui run takes one script" in str(raised.value.code)
+    # --help and --version answer without starting uv
+    _cli.main(["--with", "seaborn", "--version"])
+    assert len(launched) == 2 and capsys.readouterr().out.startswith("ggtui ")
+    for wrong in (["--with"], ["--with", "--demo"], ["--with="]):
+        with pytest.raises(SystemExit) as raised:
+            _cli.main(wrong)
+        assert raised.value.code == 2
+        assert "--with needs a package after it" in capsys.readouterr().err
+    monkeypatch.setattr(_cli.shutil, "which", lambda name: None)
+    with pytest.raises(SystemExit) as raised:
+        _cli.main(["--with", "seaborn"])
+    message = str(raised.value.code)
+    assert "--with needs uv on the PATH" in message and "uv tool install ggtui --with" in message
+    assert len(launched) == 2
+
+
+def test_cli_with_adds_the_package_to_the_kernel_python(tmp_path: Path) -> None:
+    # the real uv overlay: ggtui still imports, the package is there, ggtui's own
+    # environment is left without it
+    import shutil
+
+    from ggtui import cli as _cli
+
+    uv = shutil.which("uv")
+    if uv is None:
+        pytest.skip("uv is not on the PATH")
+    command = _cli.with_command(uv, ["tomli-w"], [])
+    probe = "import ggtui, tomli_w, sys; print(sys.executable)"
+    done = subprocess.run(
+        [*command[: command.index("--") + 1], "python", "-c", probe],
+        capture_output=True, text=True, timeout=120, cwd=tmp_path,
+    )  # fmt: skip
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() != sys.executable
+    alone = subprocess.run([sys.executable, "-c", "import tomli_w"], capture_output=True)
+    assert alone.returncode != 0
 
 
 def test_dense_plots_render_without_hover(monkeypatch: pytest.MonkeyPatch) -> None:
